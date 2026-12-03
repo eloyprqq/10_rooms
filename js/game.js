@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=66";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=66";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=66";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=66";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=66";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=66";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=66";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=67";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=67";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=67";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=67";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=67";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=67";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=67";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -705,16 +705,22 @@ function prepareSample() {
   state.hiding = null;
   state.speedBuff = 1;
   state.gymDone = [];
-  const spawn = roomCenter("s2-cafe");
-  player.x = spawn.x;
-  player.y = spawn.y + 40;
-  cam.x = player.x - viewW / 2;
-  cam.y = player.y - viewH / 2;
+  placeSamplePlayer();
   if (!state.multi) {
     const box = roomCenter("s2-supply1");
     ground.push({ ...makeItem("flashlight"), x: box.x + 40, y: box.y });
   }
   toast("사라진 샘플. 시각 괴물은 왼쪽 구역을 벗어나지 않는다.");
+}
+
+function placeSamplePlayer() {
+  openSample();
+  const spawn = roomCenter("s2-cafe");
+  const nudge = state.multi && !amHost() ? 80 : 0;
+  player.x = spawn.x + nudge;
+  player.y = spawn.y + 40;
+  cam.x = player.x - viewW / 2;
+  cam.y = player.y - viewH / 2;
 }
 
 function visionLocked() {
@@ -1773,8 +1779,17 @@ async function beginMatchLocal(world) {
   if (state.multi && amHost() && !world) await replaceLoot(starterLoot());
   if (state.multi) syncGround(state.roomData?.loot);
   if (sampleRules() && (!state.multi || amHost()) && !world) prepareSample();
-  else if (sampleRules()) openSample();
-  else if (crewRules() && (!state.multi || amHost()) && !world) assignCrew();
+  else if (sampleRules() || state.roomData?.rules === "sample") {
+    state.rules = "sample";
+    placeSamplePlayer();
+    if (sim) {
+      sim.power = true;
+      sim.powerHoldUntil = Math.max(sim.powerHoldUntil || 0, 999999);
+      sim.reactorHalted = true;
+      sim.reactor = null;
+    }
+    toast("사라진 샘플. 시각 괴물은 왼쪽 구역을 벗어나지 않는다.");
+  } else if (crewRules() && (!state.multi || amHost()) && !world) assignCrew();
   if (state.multi && amHost()) {
     await publish();
     publishBoss(true);
