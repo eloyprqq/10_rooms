@@ -1193,14 +1193,20 @@ function hallAt(id, leftId, rightId) {
 function rideDiag(id, aId, bId) {
   const a = byId[aId];
   const b = byId[bId];
+  const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+  const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const dx = bc.x - ac.x;
+  const dy = bc.y - ac.y;
+  const inset = 28;
+  const side = Math.abs(dx) >= Math.abs(dy);
   return {
     id,
     a: aId,
     b: bId,
-    x1: a.x + a.w / 2,
-    y1: a.y + a.h - 24,
-    x2: b.x + b.w / 2,
-    y2: b.y + 24,
+    x1: side ? (dx >= 0 ? a.x + a.w - inset : a.x + inset) : ac.x,
+    y1: side ? ac.y : (dy >= 0 ? a.y + a.h - inset : a.y + inset),
+    x2: side ? (dx >= 0 ? b.x + inset : b.x + b.w - inset) : bc.x,
+    y2: side ? bc.y : (dy >= 0 ? b.y + inset : b.y + b.h - inset),
     half: 54,
     kind: "diag",
     world: 3,

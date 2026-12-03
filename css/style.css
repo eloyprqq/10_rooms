@@ -538,6 +538,17 @@ h1 {
 
 .diff { min-width: 120px; text-align: left; }
 
+.diff:disabled { opacity: 0.45; }
+
+.stage-label {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+#multi-stage, #lobby-stage, #multi-kind, #lobby-kind { margin: 0 0 14px; }
+
 label.field { display: block; margin: 18px 0; color: var(--muted); font-size: 13px; letter-spacing: 0.08em; }
 
 .skin-field {

@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=65";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=65";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=65";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=65";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=65";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=65";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=65";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=66";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=66";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=66";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=66";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=66";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=66";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=66";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -838,8 +838,30 @@ function tickSights(dt) {
   });
 }
 
+function dropOffRide(c, roomId) {
+  const room = roomById(roomId);
+  const center = roomCenter(roomId);
+  let x = center.x;
+  let y = center.y;
+  for (let i = 0; i < 8; i++) {
+    const info = diagInfo(x, y, c);
+    if (info.dist > c.half + 36) break;
+    const dx = x - info.x;
+    const dy = y - info.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    x = info.x + (dx / dist) * (c.half + 96);
+    y = info.y + (dy / dist) * (c.half + 96);
+  }
+  const pad = 64;
+  player.x = Math.max(room.x + pad, Math.min(room.x + room.w - pad, x));
+  player.y = Math.max(room.y + pad, Math.min(room.y + room.h - pad, y));
+  state.ride = null;
+  state.alight = performance.now() + 900;
+}
+
 function tickSampleRide(dt) {
   if (!sampleRules() || state.hiding) return false;
+  if (!state.ride && state.alight && performance.now() < state.alight) return false;
   let c = state.ride ? corridorById(state.ride.id) : null;
   if (!c?.ride) {
     state.ride = null;
@@ -854,10 +876,7 @@ function tickSampleRide(dt) {
   const info = diagInfo(player.x, player.y, c);
   const t = info.t + state.ride.dir * (160 * dt) / len;
   if (t <= 0.02 || t >= 0.98) {
-    const spot = roomCenter(t <= 0.02 ? c.a : c.b);
-    player.x = spot.x;
-    player.y = spot.y;
-    state.ride = null;
+    dropOffRide(c, t <= 0.02 ? c.a : c.b);
     return true;
   }
   player.x = c.x1 + (c.x2 - c.x1) * t;
@@ -887,6 +906,36 @@ function giveBook() {
 
 function applyRules(data) {
   if (data?.rules === "classic" || data?.rules === "crew" || data?.rules === "sample") state.rules = data.rules;
+  paintRuleButtons();
+}
+
+function setRules(rules, sync) {
+  state.rules = rules === "classic" ? "classic" : rules === "sample" ? "sample" : "crew";
+  paintRuleButtons();
+  if (sync && state.multi && amHost() && state.phase === "lobby") pushRoom({ rules: state.rules });
+}
+
+function paintRuleButtons() {
+  const rules = state.rules === "classic" ? "classic" : state.rules === "sample" ? "sample" : "crew";
+  const stage = rules === "sample" ? "2" : "1";
+  const lock = state.phase === "lobby" && !amHost();
+  for (const btn of document.querySelectorAll("#rules .diff")) {
+    btn.classList.toggle("on", btn.dataset.rules === rules);
+  }
+  for (const id of ["multi-stage", "lobby-stage"]) {
+    for (const btn of document.querySelectorAll(`#${id} .diff`)) {
+      btn.classList.toggle("on", btn.dataset.stage === stage);
+      if (id === "lobby-stage") btn.disabled = lock;
+    }
+  }
+  for (const id of ["multi-kind", "lobby-kind"]) {
+    const row = $(id);
+    if (row) row.classList.toggle("hidden", stage === "2");
+    for (const btn of document.querySelectorAll(`#${id} .diff`)) {
+      btn.classList.toggle("on", btn.dataset.rules === rules);
+      if (id === "lobby-kind") btn.disabled = lock;
+    }
+  }
 }
 
 function assignCrew() {
@@ -1616,6 +1665,7 @@ function resetRun(difficulty) {
   state.speedBuff = 1;
   state.gymDone = [];
   state.ride = null;
+  state.alight = 0;
   state.bossFight = false;
   state.eye = null;
   state.eyeScene = null;
@@ -2423,7 +2473,8 @@ function renderLobby(data) {
     })
     .join("");
   const n = players.length;
-  const ver = data.rules === "classic" ? "원래" : data.rules === "sample" ? "사라진 샘플" : "지금";
+  const ver = data.rules === "sample" ? "10_room 2" : data.rules === "classic" ? "10_rooms 1 · 원래" : "10_rooms 1 · 지금";
+  paintRuleButtons();
   const start = $("lobby-start");
   if (start) {
     start.classList.toggle("hidden", !amHost());
@@ -4554,11 +4605,24 @@ function bind() {
     applyPowerStop(next);
   });
   for (const btn of document.querySelectorAll("#rules .diff")) {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#rules .diff").forEach((b) => b.classList.remove("on"));
-      btn.classList.add("on");
-      state.rules = btn.dataset.rules === "classic" ? "classic" : btn.dataset.rules === "sample" ? "sample" : "crew";
-    });
+    btn.addEventListener("click", () => setRules(btn.dataset.rules, false));
+  }
+  for (const id of ["multi-stage", "lobby-stage"]) {
+    for (const btn of document.querySelectorAll(`#${id} .diff`)) {
+      btn.addEventListener("click", () => {
+        if (state.phase === "lobby" && !amHost()) return;
+        if (btn.dataset.stage === "2") setRules("sample", true);
+        else setRules(state.rules === "classic" ? "classic" : "crew", true);
+      });
+    }
+  }
+  for (const id of ["multi-kind", "lobby-kind"]) {
+    for (const btn of document.querySelectorAll(`#${id} .diff`)) {
+      btn.addEventListener("click", () => {
+        if (state.phase === "lobby" && !amHost()) return;
+        setRules(btn.dataset.rules, true);
+      });
+    }
   }
   for (const btn of document.querySelectorAll("#diffs .diff")) {
     btn.addEventListener("click", () => {
@@ -4581,6 +4645,7 @@ function bind() {
       return;
     }
     hide("menu");
+    paintRuleButtons();
     show("multi-setup");
     $("multi-error").textContent = "";
   });
