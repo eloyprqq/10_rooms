@@ -1,9 +1,10 @@
-import { ANNEX, ROOMS, isWalkable, locate, roomById, roomCenter } from "./map.js?v=55";
-import { ANNEX_TASKS, TASKS } from "./missions.js?v=55";
+import { ANNEX, ROOMS, isWalkable, locate, roomById, roomCenter } from "./map.js?v=56";
+import { ANNEX_TASKS, TASKS } from "./missions.js?v=56";
 
 export const KILL_RANGE = 86 * 2;
-export const KILL_COOL_MS = 20000;
-export const IMPOSTOR_COUNT = 2;
+export const KILL_COOL_OK = 10000;
+export const KILL_COOL_FAIL = 15000;
+export const IMPOSTOR_COUNT = 3;
 
 const NAMES = ["강이안", "배수아", "한도윤", "정하늘", "오세린", "윤가람", "백시우", "문하준", "서리아", "최은호", "남도하", "배지민"];
 const COLORS = ["#d7c4a3", "#e7e4dc", "#3e4a38", "#1c2433", "#c46a22", "#7ea2d8", "#d08978"];
@@ -174,7 +175,7 @@ export function tickRoster(roster, dt, env) {
       const target = prey[0];
       if (target && env.now >= (c.killAt || 0) && Math.hypot(target.x - c.x, target.y - c.y) <= KILL_RANGE) {
         events.push({ type: "kill", killer: c.id, victim: target.id });
-        c.killAt = env.now + KILL_COOL_MS;
+        c.killAt = env.now + KILL_COOL_FAIL;
       } else if (target && Math.hypot(target.x - c.x, target.y - c.y) < 900) {
         stepToward(c, target.x, target.y, dt);
       } else {

@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=55";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=55";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=55";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=55";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=55";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=55";
-import { KILL_COOL_MS, KILL_RANGE, chooseVote, createRoster, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=55";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=56";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=56";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=56";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=56";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=56";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=56";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=56";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -227,7 +227,7 @@ function playerRoom() {
 }
 
 function isGhost() {
-  return state.multi && state.phase === "play" && !player.alive;
+  return state.phase === "play" && !player.alive;
 }
 
 function placeLabel() {
@@ -320,8 +320,7 @@ function removeItem(item) {
 }
 
 function rollSupply() {
-  const pool = ["bread", "bread", "stim", "flashlight", "cctv", "cross", "clock"];
-  if (state.multi) pool.push("bandage");
+  const pool = ["bread", "bread", "stim", "flashlight", "cctv", "cross", "clock", "bandage"];
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -640,14 +639,14 @@ function assignCrew() {
     player.y = me.y;
     state.role = me.impostor ? "impostor" : "crew";
   }
-  const ready = performance.now() + KILL_COOL_MS;
+  const ready = performance.now() + KILL_COOL_OK;
   state.killAt = ready;
   for (const c of state.crew) {
     if (c.impostor) c.killAt = ready;
     c.sabAt = ready;
   }
   sim.meetings = [];
-  toast(state.role === "impostor" ? "당신은 임포스터다. K로 사살하고, 전기실과 원자로를 끊을 수 있다." : "당신은 크루원이다. 임포스터가 2명 있다.");
+  toast(state.role === "impostor" ? "당신은 임포스터다. K로 사살하고, 전기실과 원자로를 끊을 수 있다." : "당신은 크루원이다. 임포스터가 3명 있다.");
   if (state.multi && amHost()) {
     for (const c of state.crew) if (c.human) pushRole(c.id, c.impostor ? "impostor" : "crew");
   }
@@ -859,7 +858,7 @@ function dieLocal(source) {
   hide("map-overlay");
   hide("vote");
   pushPresence();
-  if (source === "kill" && state.multi) {
+  if (source === "kill") {
     toast("사살당했다. 같은 방에서 붕대를 받으면 돌아온다.");
     show("downed");
     return;
@@ -886,6 +885,63 @@ function killCrew(id, killerId) {
   return true;
 }
 
+function armKill(who, ms) {
+  const at = performance.now() + ms;
+  if (who) who.killAt = at;
+  if (!who || who.id === bodyId()) state.killAt = at;
+}
+
+function crewSees(watcher, x, y) {
+  if (!watcher?.alive || watcher.impostor) return false;
+  const dist = Math.hypot(x - watcher.x, y - watcher.y);
+  if (sim?.power && dist <= 980) return true;
+  if (dist <= 120) return true;
+  if (watcher.id === bodyId() && state.lampOn && inCone(watcher.x, watcher.y, player.facing, x, y)) return true;
+  const other = others().find((o) => o.id === watcher.id);
+  if (other?.lamp && inCone(watcher.x, watcher.y, other.facing || watcher.facing || 0, x, y)) return true;
+  return false;
+}
+
+function killWitnessed(killer, victim) {
+  if (!killer || !victim) return false;
+  return (state.crew || []).some((c) => c.alive && !c.impostor && c.id !== killer.id && c.id !== victim.id && crewSees(c, killer.x, killer.y));
+}
+
+function condemnKiller(id) {
+  const c = (state.crew || []).find((p) => p.id === id);
+  if (!c || !c.alive) return;
+  c.alive = false;
+  c.ejected = true;
+  c.corpse = { x: c.x, y: c.y };
+  state.voteResult = `${c.name}${nameParticle(c.name)} 목격되었다. 재판에서 죽었다. 임포스터였다.`;
+  toast(state.voteResult);
+  const box = $("vote-list");
+  const status = $("vote-status");
+  if (box) box.innerHTML = "";
+  if (status) status.textContent = state.voteResult;
+  show("vote");
+  setTimeout(() => {
+    if (!state.meeting) hide("vote");
+  }, 2200);
+  if (c.id === bodyId()) dieLocal("eject");
+  else if (c.human && state.multi && amHost()) markKilled(c.id, true);
+  checkWin();
+}
+
+function resolveKill(killerId, victimId) {
+  const killer = (state.crew || []).find((c) => c.id === killerId);
+  const victim = (state.crew || []).find((c) => c.id === victimId);
+  if (!killer?.alive || !killer.impostor || !victim?.alive) return;
+  if (killWitnessed(killer, victim)) {
+    armKill(killer, KILL_COOL_FAIL);
+    toast("사살이 목격되었다.");
+    condemnKiller(killer.id);
+    return;
+  }
+  armKill(killer, KILL_COOL_OK);
+  killCrew(victim.id, killer.id);
+}
+
 function tryKill() {
   if (state.phase !== "play" || state.meeting || state.role !== "impostor" || !player.alive) return;
   const now = performance.now();
@@ -893,6 +949,7 @@ function tryKill() {
     toast(`사살까지 ${Math.ceil((state.killAt - now) / 1000)}초`);
     return;
   }
+  const me = state.crew.find((c) => c.id === bodyId());
   let best = null;
   let bestD = KILL_RANGE;
   for (const c of livingCrew()) {
@@ -904,18 +961,16 @@ function tryKill() {
     }
   }
   if (!best) {
-    toast("사살 범위 안에 아무도 없다.");
+    armKill(me, KILL_COOL_FAIL);
+    toast("사살이 빗나갔다.");
     return;
   }
   if (state.multi && !amHost()) {
     signal({ killAt: Date.now(), killerId: bodyId(), victimId: best.id });
-    state.killAt = now + KILL_COOL_MS;
+    armKill(me, killWitnessed(me, best) ? KILL_COOL_FAIL : KILL_COOL_OK);
     return;
   }
-  state.killAt = now + KILL_COOL_MS;
-  const me = state.crew.find((c) => c.id === bodyId());
-  if (me) me.killAt = state.killAt;
-  killCrew(best.id, bodyId());
+  resolveKill(bodyId(), best.id);
 }
 
 function sabotagePower() {
@@ -950,12 +1005,37 @@ function sabotageReactor() {
   if (state.multi && amHost()) publish();
 }
 
+function reviveCrew(id, x, y) {
+  const c = (state.crew || []).find((p) => p.id === id);
+  if (!c || c.alive || c.ejected) return;
+  c.alive = true;
+  c.corpse = null;
+  c.aid = 0;
+  c.x = x;
+  c.y = y;
+  const loc = locate(x, y);
+  c.room = loc.kind === "room" ? loc.id : "";
+  if (c.id === bodyId()) {
+    player.alive = true;
+    player.hp = 50;
+    player.x = x;
+    player.y = y;
+    player.corpse = null;
+    hide("downed");
+    show("hud");
+    toast("일어났다.");
+    pushPresence();
+    return;
+  }
+  if (c.human && state.multi && amHost()) sendRevive(c.id, x, y);
+  else toast(`${c.name}${nameParticle(c.name)} 일어났다.`);
+}
+
 function checkWin() {
   if (!state.crew?.length || state.meeting || state.phase === "dead") return;
   const bad = state.crew.filter((c) => c.alive && c.impostor);
   const good = state.crew.filter((c) => c.alive && !c.impostor);
-  if (!bad.length && good.length) endMatch(state.role === "impostor" ? "임포스터가 모두 드러났다." : "크루원이 이겼다.");
-  else if (bad.length && good.length <= bad.length) endMatch(state.role === "impostor" ? "임포스터가 이겼다." : "남은 크루가 너무 적다.");
+  if (bad.length && !good.length) endMatch(state.role === "impostor" ? "임포스터가 이겼다." : "크루가 모두 쓰러졌다.");
 }
 
 function endMatch(text) {
@@ -985,7 +1065,7 @@ function tickCrew(dt) {
   });
   for (const ev of events) {
     if (ev.type === "task") finishTask(ev.id, true);
-    else if (ev.type === "kill") killCrew(ev.victim, ev.killer);
+    else if (ev.type === "kill") resolveKill(ev.killer, ev.victim);
     else if (ev.type === "power" && sim?.power) {
       sim.powerHoldUntil = 0;
       sim.power = false;
@@ -997,6 +1077,21 @@ function tickCrew(dt) {
       toast("원자로가 불안정해졌다.");
       if (state.multi) publish();
     }
+  }
+  for (const dead of state.crew) {
+    if (dead.alive || dead.ejected) {
+      dead.aid = 0;
+      continue;
+    }
+    const dx = dead.corpse?.x ?? dead.x;
+    const dy = dead.corpse?.y ?? dead.y;
+    const helper = state.crew.find((c) => c.alive && !c.impostor && !c.human && (c.room && c.room === dead.room || Math.hypot(c.x - dx, c.y - dy) < 200));
+    if (!helper) {
+      dead.aid = 0;
+      continue;
+    }
+    dead.aid = (dead.aid || 0) + dt;
+    if (dead.aid >= 3) reviveCrew(dead.id, helper.x, helper.y);
   }
 }
 
@@ -1704,17 +1799,13 @@ function useSelected() {
     doScatter();
     toast("십자가가 부서지고 괴물이 흩어졌다.");
   } else if (item.type === "bandage") {
-    if (!state.multi) {
-      toast("싱글에서는 쓸 일이 없다.");
-      return;
-    }
     const room = playerRoom();
-    const target = others().find((o) => o.alive === false && o.room === room);
+    const target = (state.crew || []).find((c) => !c.alive && !c.ejected && c.id !== bodyId() && (c.room === room || Math.hypot((c.corpse?.x ?? c.x) - player.x, (c.corpse?.y ?? c.y) - player.y) < 200));
     if (!target) {
       toast("이 방에 쓰러진 사람이 없다.");
       return;
     }
-    sendRevive(target.id, player.x, player.y);
+    reviveCrew(target.id, player.x, player.y);
     removeItem(item);
     toast("붕대를 감았다.");
   } else if (item.type === "clock") {
@@ -1821,10 +1912,8 @@ function onRoom(data) {
       if (data.killAt && data.killAt !== state.seen.killed) {
         state.seen.killed = data.killAt;
         const killer = (state.crew || []).find((c) => c.id === data.killerId);
-        if (killer?.impostor && killer.alive && performance.now() >= (killer.killAt || 0)) {
-          killer.killAt = performance.now() + KILL_COOL_MS;
-          if (killer.id === bodyId()) state.killAt = killer.killAt;
-          killCrew(data.victimId, killer.id);
+        if (killer?.impostor && killer.alive && performance.now() >= (killer.killAt || 0) - 50) {
+          resolveKill(killer.id, data.victimId);
         }
       }
       if (data.sabAt && data.sabAt !== state.seen.sab) {
@@ -1863,7 +1952,7 @@ function onRoom(data) {
     const me = data.players?.[bodyId()];
     if (me?.role && !amHost() && state.role !== me.role && (me.role === "impostor" || me.role === "crew")) {
       state.role = me.role;
-      toast(state.role === "impostor" ? "당신은 임포스터다. K로 사살하고, 전기실과 원자로를 끊을 수 있다." : "당신은 크루원이다. 임포스터가 2명 있다.");
+      toast(state.role === "impostor" ? "당신은 임포스터다. K로 사살하고, 전기실과 원자로를 끊을 수 있다." : "당신은 크루원이다. 임포스터가 3명 있다.");
     }
     if (me?.killedAt && me.killedAt !== state.seen.killed && player.alive) {
       state.seen.killed = me.killedAt;
@@ -2472,7 +2561,8 @@ function applyBoss(boss) {
     state.cannon = null;
     state.eyeBall = null;
     state.bossCatchSeen = false;
-    toast("도전로로 들어가라. 눈이 뒤에서 쫓아온다.");
+    toast("모두가 도전로로 끌려왔다. 눈이 뒤에서 쫓아온다.");
+    if (!amHost()) warpSelfToTrial();
     paintAdminTools();
   }
   if (!state.eye) state.eye = { x: boss.ex || 0, y: boss.ey || 0, caught: false, spawned: false };
@@ -2528,7 +2618,7 @@ function applyBoss(boss) {
     e.spawned = false;
     state.bossFight = false;
     state.eyeBall = null;
-    state.eyeSplit = { x: boss.ex || e.x, y: boss.ey || e.y, t: 0, dur: 1.55 };
+    state.eyeSplit = { x: boss.ex || e.x, y: boss.ey || e.y, t: 0, dur: 1.55, win: true };
     toast("눈을 반으로 갈랐다.");
     paintAdminTools();
   }
@@ -2620,6 +2710,7 @@ function startBoss() {
     return;
   }
   state.bossFight = true;
+  warpAllToTrial();
   state.eyeScene = null;
   state.eyeHitAt = 0;
   state.chaseBlocks = [];
@@ -2634,9 +2725,40 @@ function startBoss() {
   state.hazHitAt = 0;
   state.eye = { x: 0, y: 0, caught: false, spawned: false };
   state.bossCatchSeen = false;
-  toast("도전로로 들어가라. 눈이 뒤에서 쫓아온다.");
+  toast("모두가 도전로로 끌려왔다. 눈이 뒤에서 쫓아온다.");
   paintAdminTools();
   publishBoss(true);
+  if (state.multi && amHost()) pushCrew(crewPacket());
+}
+
+function warpAllToTrial() {
+  const spot = roomCenter("trial");
+  (state.crew || []).forEach((c, i) => {
+    c.x = spot.x + ((i % 5) - 2) * 52;
+    c.y = spot.y + (Math.floor(i / 5) - 0.5) * 40;
+    c.room = "trial";
+    c.goal = null;
+    c.wander = 0;
+    if (c.id === bodyId()) {
+      player.x = c.x;
+      player.y = c.y;
+    }
+  });
+  if (!(state.crew || []).some((c) => c.id === bodyId())) {
+    player.x = spot.x;
+    player.y = spot.y;
+  }
+  cam.x = player.x - viewW / 2;
+  cam.y = player.y - viewH / 2;
+}
+
+function warpSelfToTrial() {
+  const spot = roomCenter("trial");
+  const i = Math.max(0, (state.crew || []).findIndex((c) => c.id === bodyId()));
+  player.x = spot.x + ((i % 5) - 2) * 52;
+  player.y = spot.y + (Math.floor(i / 5) - 0.5) * 40;
+  cam.x = player.x - viewW / 2;
+  cam.y = player.y - viewH / 2;
 }
 
 function inChase() {
@@ -2813,11 +2935,7 @@ function takeChasePart() {
 function catchEye() {
   const e = state.eye;
   if (!e || e.caught || state.bossCatchSeen) return;
-  if (!state.adminTasks && !meetingDone(2)) {
-    openMeeting(2);
-    return;
-  }
-  state.eyeSplit = { x: e.x, y: e.y, t: 0, dur: 1.55 };
+  state.eyeSplit = { x: e.x, y: e.y, t: 0, dur: 1.55, win: true };
   e.caught = true;
   e.spawned = false;
   state.bossFight = false;
@@ -2832,7 +2950,11 @@ function tickEyeSplit(dt) {
   const s = state.eyeSplit;
   if (!s) return;
   s.t += dt;
-  if (s.t > s.dur) state.eyeSplit = null;
+  if (s.t > s.dur) {
+    const win = s.win;
+    state.eyeSplit = null;
+    if (win) endMatch(state.role === "impostor" ? "크루가 눈을 갈랐다." : "크루원이 이겼다.");
+  }
 }
 
 function drawEyeSplit() {

@@ -1,4 +1,4 @@
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=55";
+import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=56";
 
 export { isFirebaseConfigured };
 
