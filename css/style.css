@@ -569,6 +569,16 @@ label.field { display: block; margin: 18px 0; color: var(--muted); font-size: 13
   flex: none;
 }
 
+#vote-log {
+  max-height: 148px;
+  overflow: auto;
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+#vote-log p { margin: 0; }
+
 #vote-list {
   display: flex;
   flex-wrap: wrap;

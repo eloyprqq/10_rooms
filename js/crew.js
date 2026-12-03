@@ -1,5 +1,5 @@
-import { ANNEX, ROOMS, adjacentCorridors, corridorById, isWalkable, locate, roomById, roomCenter } from "./map.js?v=58";
-import { ANNEX_TASKS, TASKS } from "./missions.js?v=58";
+import { ANNEX, ROOMS, adjacentCorridors, corridorById, isWalkable, locate, roomById, roomCenter } from "./map.js?v=60";
+import { ANNEX_TASKS, TASKS } from "./missions.js?v=60";
 
 export const KILL_RANGE = 86 * 2;
 export const KILL_COOL_OK = 10000;
@@ -68,6 +68,7 @@ export function createRoster(humans, rng = Math.random) {
     facing: 0,
     room: "",
     suspicion: {},
+    clues: {},
     taskId: "",
     work: 0,
     killAt: 0,
@@ -301,34 +302,95 @@ function retarget(c, rooms, now) {
   c.routeTo = "";
 }
 
+function particle(name) {
+  const ch = String(name || "").charCodeAt(String(name || "").length - 1);
+  if (ch < 0xac00 || ch > 0xd7a3) return "이";
+  return (ch - 0xac00) % 28 ? "이" : "가";
+}
+
+function addClue(person, id, weight, why) {
+  if (!person || person.id === id) return;
+  if (!person.clues) person.clues = {};
+  const prev = person.clues[id];
+  person.clues[id] = { weight: (prev?.weight || 0) + weight, why: why || prev?.why || "" };
+  person.suspicion[id] = person.clues[id].weight;
+}
+
+function nearBody(person, victim) {
+  const x = victim.corpse?.x ?? victim.x;
+  const y = victim.corpse?.y ?? victim.y;
+  return (person.room && person.room === victim.room) || Math.hypot(person.x - x, person.y - y) < 320;
+}
+
 export function chooseVote(person, living) {
-  if (!person?.alive) return "skip";
+  const skip = (why) => ({ id: "skip", why });
+  if (!person?.alive) return skip("이미 쓰러져 있다");
+  const others = living.filter((c) => c.alive && c.id !== person.id);
+  if (!others.length) return skip("남은 사람이 없다");
   if (person.impostor) {
-    const pool = living.filter((c) => c.alive && !c.impostor && c.id !== person.id);
-    if (!pool.length) return "skip";
-    return pool[Math.floor(Math.random() * pool.length)].id;
+    const crew = others.filter((c) => !c.impostor);
+    let best = null;
+    let score = 0;
+    for (const target of crew) {
+      let heat = 0;
+      for (const mate of living) {
+        if (!mate.alive || mate.impostor || mate.id === target.id) continue;
+        heat += mate.clues?.[target.id]?.weight || 0;
+      }
+      if (heat > score) {
+        score = heat;
+        best = target;
+      }
+    }
+    if (!best || score < 3) return skip("의심이 모일 사람이 없다");
+    return { id: best.id, why: `${best.name}${particle(best.name)} 의심받고 있다` };
   }
   let best = null;
   let score = 0;
-  for (const other of living) {
-    if (!other.alive || other.id === person.id) continue;
-    const s = person.suspicion?.[other.id] || 0;
+  let second = 0;
+  let why = "";
+  for (const other of others) {
+    const clue = person.clues?.[other.id];
+    const s = clue?.weight || 0;
     if (s > score) {
+      second = score;
       score = s;
-      best = other.id;
-    }
+      best = other;
+      why = clue?.why || `${other.name}${particle(other.name)} 의심된다`;
+    } else if (s > second) second = s;
   }
-  if (best) return best;
-  const pool = living.filter((c) => c.alive && c.id !== person.id);
-  if (!pool.length) return "skip";
-  return pool[Math.floor(Math.random() * pool.length)].id;
+  if (!best || score < 3 || score - second < 2) return skip("근거가 부족해 스킵한다");
+  return { id: best.id, why };
 }
 
 export function noteSuspicion(roster, victim, killerId) {
-  if (!killerId || !victim) return;
-  for (const c of roster) {
-    if (!c.alive || c.impostor || c.id === killerId) continue;
-    if (c.room && c.room === victim.room) c.suspicion[killerId] = (c.suspicion[killerId] || 0) + 4;
+  if (!victim) return;
+  const nearby = roster.filter((c) => c.alive && c.id !== victim.id && nearBody(c, victim));
+  for (const watcher of roster) {
+    if (!watcher.alive || watcher.impostor || watcher.id === victim.id || !nearBody(watcher, victim)) continue;
+    const suspects = nearby.filter((c) => c.id !== watcher.id);
+    if (!suspects.length) continue;
+    if (suspects.length === 1) {
+      const one = suspects[0];
+      addClue(watcher, one.id, 6, `${one.name}${particle(one.name)} 시신 옆에 혼자 있었다`);
+    } else {
+      for (const one of suspects) addClue(watcher, one.id, 3, `${one.name}${particle(one.name)} 시신 옆에 있었다`);
+    }
+    if (killerId && suspects.some((c) => c.id === killerId)) {
+      const killer = suspects.find((c) => c.id === killerId);
+      addClue(watcher, killerId, 4, `${killer.name}${particle(killer.name)} 쓰러질 때 그 방에 있었다`);
+    }
+  }
+}
+
+export function noteSabotage(roster, roomId, roomName) {
+  const there = roster.filter((c) => c.alive && c.room === roomId);
+  for (const watcher of roster) {
+    if (!watcher.alive || watcher.impostor || watcher.room !== roomId) continue;
+    for (const one of there) {
+      if (one.id === watcher.id) continue;
+      addClue(watcher, one.id, 4, `${one.name}${particle(one.name)} ${roomName}에 있었다`);
+    }
   }
 }
 

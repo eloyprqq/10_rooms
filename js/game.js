@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=58";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=58";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=58";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=58";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=58";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=58";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=58";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=60";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=60";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=60";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=60";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=60";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=60";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=60";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -56,6 +56,7 @@ const SUPPLY_MS = 20000;
 const state = {
   phase: "menu",
   difficulty: "normal",
+  rules: "crew",
   multi: false,
   paused: false,
   name: "탐색자",
@@ -622,6 +623,14 @@ function meetingDone(world) {
   return (sim?.meetings || []).includes(world);
 }
 
+function crewRules() {
+  return state.rules !== "classic";
+}
+
+function applyRules(data) {
+  if (data?.rules === "classic" || data?.rules === "crew") state.rules = data.rules;
+}
+
 function assignCrew() {
   const humans = [];
   if (state.multi && state.roomData?.players) {
@@ -669,7 +678,7 @@ function crewPacket() {
       ejected: !!c.ejected,
       revealed: !c.alive || c.ejected ? (c.impostor ? "impostor" : "crew") : "",
     })),
-    meeting: meeting ? { world: meeting.world, deadline: meeting.deadline, count: Object.keys(meeting.votes || {}).length } : null,
+    meeting: meeting ? { world: meeting.world, deadline: meeting.deadline, emergency: !!meeting.emergency, opened: meeting.opened, count: Object.keys(meeting.votes || {}).length, need: meeting.need || 0, lines: meeting.lines || [] } : null,
     result: state.voteResult || "",
   };
 }
@@ -719,8 +728,18 @@ function applyCrewPacket(packet) {
     };
   });
   if (packet.meeting) {
-    const votes = state.meeting?.world === packet.meeting.world ? (state.meeting.votes || {}) : {};
-    state.meeting = { world: packet.meeting.world, deadline: packet.meeting.deadline, count: packet.meeting.count || 0, votes };
+    const same = state.meeting?.opened === packet.meeting.opened;
+    const votes = same ? (state.meeting.votes || {}) : {};
+    state.meeting = {
+      world: packet.meeting.world,
+      deadline: packet.meeting.deadline,
+      emergency: !!packet.meeting.emergency,
+      opened: packet.meeting.opened,
+      count: packet.meeting.count || 0,
+      need: packet.meeting.need || 0,
+      lines: packet.meeting.lines || [],
+      votes,
+    };
     renderVote();
     show("vote");
   } else if (state.meeting) {
@@ -751,7 +770,12 @@ function renderVote() {
     box.appendChild(b);
   }
   const count = state.meeting.count ?? Object.keys(state.meeting.votes || {}).length;
-  status.textContent = mine ? "한 표를 던졌다." : `투표 ${count}/${living.length}`;
+  const need = state.meeting.need || Math.ceil(living.length / 2);
+  status.textContent = mine ? `한 표를 던졌다. 반인 ${need}표가 모여야 한다.` : `투표 ${count}/${living.length}. 반인 ${need}표가 모여야 한다.`;
+  const log = $("vote-log");
+  if (log) {
+    log.innerHTML = (state.meeting.lines || []).map((line) => `<p>${escapeHtml(line.name)}: ${escapeHtml(line.text)}</p>`).join("");
+  }
 }
 
 function castVote(target) {
@@ -769,6 +793,7 @@ function castVote(target) {
 }
 
 function openMeeting(world, emergency) {
+  if (!crewRules()) return;
   if (state.multi && !amHost()) return;
   if (!sim || state.meeting) return;
   if (!emergency && meetingDone(world)) return;
@@ -780,16 +805,30 @@ function openMeeting(world, emergency) {
     }
     return;
   }
-  const votes = {};
-  for (const c of living) if (!c.human) votes[c.id] = chooseVote(c, living);
+  const think = {};
+  let order = 0;
+  for (const c of living) {
+    if (c.human) continue;
+    order += 1;
+    think[c.id] = Date.now() + 500 + order * 800;
+  }
   clearBallots();
   state.voteReadyAt = Date.now() + 10000;
-  state.meeting = { world, votes, deadline: Date.now() + 10000, emergency: !!emergency };
+  state.meeting = {
+    world,
+    votes: {},
+    lines: [],
+    think,
+    need: Math.ceil(living.length / 2),
+    deadline: Date.now() + 10000,
+    emergency: !!emergency,
+    opened: Date.now(),
+  };
   state.voteResult = "";
   renderVote();
   show("vote");
-  toast(emergency ? "투표가 열렸다. 한 명, 또는 스킵." : "월드가 끝났다. 가장 의심되는 사람에게 한 표를 던져라.");
-  if (living.every((c) => votes[c.id])) resolveMeeting();
+  toast(emergency ? "추리를 듣고 표를 던져라. 반이 동의해야 추방된다." : "월드가 끝났다. 근거를 듣고, 반이 동의해야 추방된다.");
+  if (state.multi && amHost()) pushCrew(crewPacket());
 }
 
 function callVote() {
@@ -833,12 +872,16 @@ function resolveMeeting() {
       tie = false;
     } else if (n === best) tie = true;
   }
+  const living = livingCrew();
+  const need = meeting.need || Math.ceil(living.length / 2);
   state.meeting = null;
   hide("vote");
+  const log = $("vote-log");
+  if (log) log.innerHTML = "";
   if (!meeting.emergency) sim.meetings = [...(sim.meetings || []), meeting.world];
-  if (!tie && top && best > 0) ejectCrew(top);
+  if (!tie && top && best >= need) ejectCrew(top);
   else {
-    state.voteResult = "표가 갈라져 아무도 나가지 않았다.";
+    state.voteResult = tie && best >= need ? "표가 갈라져 아무도 나가지 않았다." : `반인 ${need}표에 못 미쳐 아무도 나가지 않았다.`;
     toast(state.voteResult);
   }
   if (!meeting.emergency) continueAfterMeeting(meeting.world);
@@ -894,7 +937,7 @@ function dieLocal(source) {
   state.phase = "dead";
   stopClock();
   $("death-title").textContent = source === "eject" ? "추방되었다" : source === "kill" ? "사살당했다" : "어둠에 남았다";
-  $("death-sub").textContent = source === "eject" ? "표가 모였다." : `버틴 시각 ${sim ? sim.time : 0}`;
+  $("death-sub").textContent = source === "eject" ? "반이 동의했다." : `버틴 시각 ${sim ? sim.time : 0}`;
   hide("downed");
   show("death");
   hide("hud");
@@ -1015,6 +1058,7 @@ function sabotagePower() {
   sim.power = false;
   toast("전기가 끊겼다.");
   playBlackout();
+  if (state.crew?.length) noteSabotage(state.crew, "electrical", "전기실");
   if (state.multi && amHost()) publish();
 }
 
@@ -1030,6 +1074,7 @@ function sabotageReactor() {
   }
   sim.reactor = { start: sim.time, deadlineAt: Date.now() + 40000, forced: true };
   toast("원자로가 불안정해졌다.");
+  if (state.crew?.length) noteSabotage(state.crew, "reactor", "원자로");
   if (state.multi && amHost()) publish();
 }
 
@@ -1081,7 +1126,7 @@ function endMatch(text) {
 }
 
 function tickCrew(dt) {
-  if (state.paused || state.phase !== "play" || state.meeting || !state.crew?.length) return;
+  if (!crewRules() || state.paused || state.phase !== "play" || state.meeting || !state.crew?.length) return;
   if (state.multi && !amHost()) return;
   syncHumanCrew();
   const events = tickRoster(state.crew, dt, {
@@ -1104,10 +1149,12 @@ function tickCrew(dt) {
       sim.power = false;
       toast("전기가 끊겼다.");
       playBlackout();
+      noteSabotage(state.crew, "electrical", "전기실");
       if (state.multi) publish();
     } else if (ev.type === "reactor" && sim && !sim.reactor) {
       sim.reactor = { start: sim.time, deadlineAt: Date.now() + 40000, forced: true };
       toast("원자로가 불안정해졌다.");
+      noteSabotage(state.crew, "reactor", "원자로");
       if (state.multi) publish();
     }
   }
@@ -1130,13 +1177,27 @@ function tickCrew(dt) {
 
 function tickMeeting() {
   if (state.paused || !state.meeting || (state.multi && !amHost())) return;
+  const meeting = state.meeting;
   const living = livingCrew();
-  if (Date.now() >= state.meeting.deadline || living.every((c) => state.meeting.votes[c.id])) resolveMeeting();
+  const now = Date.now();
+  let spoke = false;
+  for (const c of living) {
+    if (c.human || meeting.votes[c.id] || now < (meeting.think?.[c.id] || 0)) continue;
+    const pick = chooseVote(c, living);
+    meeting.votes[c.id] = pick.id;
+    meeting.lines.push({ name: c.name, text: pick.why });
+    spoke = true;
+  }
+  if (spoke) {
+    renderVote();
+    if (state.multi) pushCrew(crewPacket());
+  }
+  if (now >= meeting.deadline || living.every((c) => meeting.votes[c.id])) resolveMeeting();
 }
 
 function noteProgress() {
   if (!sim || sim.worldOpen || coreDoneCount() < TASKS.length) return;
-  if (!state.adminTasks && !meetingDone(0)) {
+  if (crewRules() && !state.adminTasks && !meetingDone(0)) {
     openMeeting(0);
     return;
   }
@@ -1150,7 +1211,7 @@ function noteSky() {
   if (!sim || skyIsOpen()) return;
   if (ANNEX_TASKS.some((task) => !(sim.doneTasks || []).includes(task.id))) return;
   if (!annexIsOpen() && coreDoneCount() < TASKS.length) return;
-  if (!state.adminTasks && !meetingDone(1)) {
+  if (crewRules() && !state.adminTasks && !meetingDone(1)) {
     openMeeting(1);
     return;
   }
@@ -1364,7 +1425,7 @@ function beginSingle() {
   state.phase = "boot";
   resetRun(state.difficulty);
   state.synced = true;
-  assignCrew();
+  if (crewRules()) assignCrew();
   state.phase = "play";
   hide("menu");
   show("hud");
@@ -1395,11 +1456,11 @@ async function beginMatchLocal(world) {
   if (state.admin) toast("관리자 권한. 시각과 괴물 위치가 보인다.");
   if (state.multi && amHost() && !world) await replaceLoot(starterLoot());
   if (state.multi) syncGround(state.roomData?.loot);
-  if ((!state.multi || amHost()) && !world) assignCrew();
+  if (crewRules() && (!state.multi || amHost()) && !world) assignCrew();
   if (state.multi && amHost()) {
     await publish();
     publishBoss(true);
-    pushCrew(crewPacket());
+    if (crewRules()) pushCrew(crewPacket());
   }
   armTimer();
 }
@@ -1873,6 +1934,7 @@ function dropSelected() {
 function onRoom(data) {
   state.roomData = data;
   if (!data) return;
+  applyRules(data);
   renderLobby(data);
   if (data.phase === "playing" && state.phase === "lobby") {
     state.difficulty = data.difficulty || state.difficulty;
@@ -1957,12 +2019,14 @@ function onRoom(data) {
           if (data.sabKind === "reactor" && !sim.reactor) {
             sim.reactor = { start: sim.time, deadlineAt: Date.now() + 40000, forced: true };
             toast("원자로가 불안정해졌다.");
+            noteSabotage(state.crew, "reactor", "원자로");
             publish();
           } else if (data.sabKind === "power" && sim.power) {
             sim.powerHoldUntil = 0;
             sim.power = false;
             toast("전기가 끊겼다.");
             playBlackout();
+            noteSabotage(state.crew, "electrical", "전기실");
             publish();
           }
         }
@@ -1996,7 +2060,7 @@ function onRoom(data) {
       state.seen.killed = me.killedAt;
       dieLocal(me.ejected ? "eject" : "kill");
     }
-    if (!amHost() && data.crew) applyCrewPacket(data.crew);
+    if (!amHost() && crewRules() && data.crew) applyCrewPacket(data.crew);
     if (me?.reviveAt && me.reviveAt !== state.seen.revive && !player.alive && !(state.crew || []).find((c) => c.id === bodyId())?.ejected) {
       state.seen.revive = me.reviveAt;
       const rx = Number(me.reviveX);
@@ -2028,14 +2092,15 @@ function renderLobby(data) {
     })
     .join("");
   const n = players.length;
+  const ver = data.rules === "classic" ? "원래" : "지금";
   const start = $("lobby-start");
   if (start) {
     start.classList.toggle("hidden", !amHost());
     start.disabled = !!state.launching;
   }
   $("lobby-status").textContent = amHost()
-    ? `${n}/4명 대기. 시작을 누르면 출발한다. 난이도 ${data.difficulty || state.difficulty}`
-    : `${n}/4명 대기. 방장이 시작을 누르면 출발한다. 난이도 ${data.difficulty || state.difficulty}`;
+    ? `${n}/4명 대기. ${ver} 버전. 시작을 누르면 출발한다. 난이도 ${data.difficulty || state.difficulty}`
+    : `${n}/4명 대기. ${ver} 버전. 방장이 시작을 누르면 출발한다. 난이도 ${data.difficulty || state.difficulty}`;
 }
 
 function escapeHtml(s) {
@@ -2364,14 +2429,18 @@ function updateHud(lamp) {
   const imp = state.role === "impostor";
   const role = $("role-line");
   if (role) {
+    role.classList.toggle("hidden", !crewRules());
     const alive = (state.crew || []).filter((c) => c.alive).length;
     const cool = imp ? Math.max(0, Math.ceil((state.killAt - performance.now()) / 1000)) : 0;
-    role.textContent = imp ? (cool > 0 ? `임포스터 · 사살 ${cool}초` : "임포스터 · K 사살") : `크루원 · 생존 ${alive || 1}/10`;
+    role.textContent = !crewRules() ? "" : imp ? (cool > 0 ? `임포스터 · 사살 ${cool}초` : "임포스터 · K 사살") : `크루원 · 생존 ${alive || 1}/10`;
   }
   const help = $("help-mini");
-  if (help && state.phase === "play") help.textContent = imp
-    ? "WASD 이동 · E 상호작용 · K 사살 · 마우스/F 사용 · Q 버리기 · Z 위험 · X 여기 · C 따라와 · 1–4 · Esc 투표"
-    : "WASD 이동 · E 상호작용 · 마우스/F 사용 · Q 버리기 · Z 위험 · X 여기 · C 따라와 · 1–4 · Esc 투표";
+  if (help && state.phase === "play") {
+    const vote = crewRules() ? "Esc 투표" : "Esc";
+    help.textContent = imp
+      ? `WASD 이동 · E 상호작용 · K 사살 · 마우스/F 사용 · Q 버리기 · Z 위험 · X 여기 · C 따라와 · 1–4 · ${vote}`
+      : `WASD 이동 · E 상호작용 · 마우스/F 사용 · Q 버리기 · Z 위험 · X 여기 · C 따라와 · 1–4 · ${vote}`;
+  }
   const mood = `${ghost || imp ? 0 : d}|${sim.reactor ? 1 : 0}|${sim.power || ghost || imp ? 0 : 1}`;
   if (mood !== state.clockMood) {
     state.clockMood = mood;
@@ -3983,7 +4052,7 @@ function loop(now) {
       state.lastPush = now;
       pushPresence();
     }
-    if (state.multi && amHost() && state.phase === "play" && now - state.crewPush > 150) {
+    if (crewRules() && state.multi && amHost() && state.phase === "play" && now - state.crewPush > 150) {
       state.crewPush = now;
       pushCrew(crewPacket());
     }
@@ -4029,7 +4098,7 @@ function hostStart() {
   state.difficulty = data.difficulty || state.difficulty;
   void (async () => {
     await beginMatchLocal(null);
-    pushRoom({ phase: "playing", countdownEnd: 0, difficulty: state.difficulty });
+    pushRoom({ phase: "playing", countdownEnd: 0, difficulty: state.difficulty, rules: state.rules === "classic" ? "classic" : "crew" });
   })();
 }
 
@@ -4117,9 +4186,16 @@ function bind() {
     }
     applyPowerStop(next);
   });
-  for (const btn of document.querySelectorAll(".diff")) {
+  for (const btn of document.querySelectorAll("#rules .diff")) {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".diff").forEach((b) => b.classList.remove("on"));
+      document.querySelectorAll("#rules .diff").forEach((b) => b.classList.remove("on"));
+      btn.classList.add("on");
+      state.rules = btn.dataset.rules === "classic" ? "classic" : "crew";
+    });
+  }
+  for (const btn of document.querySelectorAll("#diffs .diff")) {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#diffs .diff").forEach((b) => b.classList.remove("on"));
       btn.classList.add("on");
       state.difficulty = btn.dataset.diff;
     });
@@ -4154,7 +4230,7 @@ function bind() {
   onClick("btn-create", async () => {
     $("multi-error").textContent = "";
     try {
-      const code = await createRoom({ name: state.name, color: state.color, skin: state.skin, difficulty: state.difficulty });
+      const code = await createRoom({ name: state.name, color: state.color, skin: state.skin, difficulty: state.difficulty, rules: state.rules });
       state.multi = true;
       watchRoom(onRoom);
       enterLobby();
@@ -4170,6 +4246,7 @@ function bind() {
       pushSelf({ color: state.color, skin: state.skin, name: state.name });
       state.multi = true;
       state.difficulty = data.difficulty || state.difficulty;
+      applyRules(data);
       watchRoom(onRoom);
       if (data.phase === "playing") {
         await beginMatchLocal(data.world);
@@ -4293,16 +4370,28 @@ function enterLobby() {
 function onKey(e) {
   if (e.code === "Escape") {
     if (closeTop()) return;
-    if (state.phase === "play" && state.paused) {
-      state.paused = false;
-      if (state.meeting && state.pauseBegan) state.meeting.deadline += Date.now() - state.pauseBegan;
-      thawReactor();
-      hide("pause");
-      return;
-    }
-    if (state.phase === "play") {
+    if (state.phase === "play" && crewRules()) {
+      if (state.paused) {
+        state.paused = false;
+        if (state.meeting && state.pauseBegan) state.meeting.deadline += Date.now() - state.pauseBegan;
+        thawReactor();
+        hide("pause");
+        return;
+      }
       callVote();
       return;
+    }
+    if (state.phase === "play" && !state.multi) {
+      state.paused = !state.paused;
+      if (state.paused) {
+        state.pauseBegan = Date.now();
+        show("pause");
+      } else {
+        thawReactor();
+        hide("pause");
+      }
+    } else if (state.phase === "play" && state.multi) {
+      toast("멀티에서는 시간이 멈추지 않는다.");
     }
     return;
   }

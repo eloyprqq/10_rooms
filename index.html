@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=22" />
+  <link rel="stylesheet" href="css/style.css?v=23" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -54,7 +54,11 @@
     <div class="panel">
       <p class="kicker">FACILITY LOG</p>
       <h1>10_rooms</h1>
-      <p class="lead">열 명의 크루. 그중 임포스터가 있다. 손전등을 켜기 전에는 괴물이 보이지 않는다.</p>
+      <p class="lead">원래는 시설만 돈다. 지금은 열 명 중 임포스터가 있다. 손전등을 켜기 전에는 괴물이 보이지 않는다.</p>
+      <div class="row" id="rules">
+        <button class="diff" type="button" data-rules="classic">원래<small>임포스터 없음</small></button>
+        <button class="diff on" type="button" data-rules="crew">지금<small>임포스터 3</small></button>
+      </div>
       <div class="row" id="diffs">
         <button class="diff" type="button" data-diff="easy">쉬움<small>괴물 1</small></button>
         <button class="diff on" type="button" data-diff="normal">보통<small>괴물 2</small></button>
@@ -99,7 +103,7 @@
         <li>시각이 17의 배수이면 정전. 전기실에서 전선을 연결하면 복구된다.</li>
         <li>시각이 13의 배수이면 원자로가 불안정해지고, 40초 안에 카드를 긁어야 한다. 실패하면 폭파.</li>
         <li>시작 시 크루 10명. 그중 임포스터는 3명이다. 임포스터는 K로 두 칸 안의 사람을 사살한다. 성공하면 10초, 빗나가거나 목격되면 15초 뒤에 다시 쓸 수 있다. 다른 크루의 시야 안에서 죽이면 사살은 실패하고, 그 임포스터는 재판에서 죽는다. 괴물 피해와 정전은 받지 않고, 괴물 위치가 보인다. 전기가 켜져 있으면 전기실에서 끊고, 원자로가 안정일 때도 불안정하게 만들 수 있다.</li>
-        <li>Esc로 투표를 연다. 10초마다 한 번이고, 스킵할 수 있다. 채팅은 없다. 가장 많은 표가 한 명에게 모이면 추방된다. 월드가 끝날 때도 투표가 열린다. 임포스터는 크루를 모두 쓰러뜨리면 이기고, 크루는 눈을 가르면 이긴다. 괴물개방에서 눈을 놓으면 모두가 도전로로 끌려온다.</li>
+        <li>Esc로 투표를 연다. 10초마다 한 번이고, 스킵할 수 있다. 채팅은 없다. 회의에서 각자 본 것을 말하고, 살아있는 사람의 반 이상이 같은 사람에게 동의해야 추방된다. 월드가 끝날 때도 투표가 열린다. 임포스터는 크루를 모두 쓰러뜨리면 이기고, 크루는 눈을 가르면 이긴다. 괴물개방에서 눈을 놓으면 모두가 도전로로 끌려온다.</li>
         <li>방 한가운데에서 E로 미션을 한다. 성공할 때마다 왼쪽 위 미션 바가 찬다. 바를 누르면 목록이 열린다.</li>
         <li>옥상은 운석 20개를 레이저로 맞춘다. 정원은 레버를 내려 배출구로 쓰레기를 버린다. CCTV는 빨간 육각형을 하얗게 바꾸면 함선 바깥 전등이 한 번 켜진다.</li>
         <li>전기실과 원자로를 뺀 모든 방에서 데이터를 받은 뒤, 전기실에서 올린다. 올려야 바가 찬다.</li>
@@ -192,7 +196,8 @@
     <div class="panel">
       <p class="kicker">VOTE</p>
       <h2>의심되는 사람</h2>
-      <p class="lead">채팅은 없다. 한 명에게 한 표, 또는 스킵. Esc로 열고, 10초마다 한 번.</p>
+      <p class="lead">채팅은 없다. 근거를 듣고 한 표, 또는 스킵. 반이 동의해야 추방된다.</p>
+      <div id="vote-log"></div>
       <div id="vote-list"></div>
       <p id="vote-status" class="lead"></p>
     </div>
@@ -281,6 +286,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/game.js?v=58"></script>
+  <script type="module" src="js/game.js?v=60"></script>
 </body>
 </html>
