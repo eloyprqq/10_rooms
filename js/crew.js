@@ -1,5 +1,5 @@
-import { ANNEX, ROOMS, adjacentCorridors, corridorById, isWalkable, locate, roomById, roomCenter } from "./map.js?v=64";
-import { ANNEX_TASKS, TASKS } from "./missions.js?v=64";
+import { ANNEX, ROOMS, adjacentCorridors, corridorById, isWalkable, locate, roomById, roomCenter } from "./map.js?v=65";
+import { ANNEX_TASKS, TASKS } from "./missions.js?v=65";
 
 export const KILL_RANGE = 86 * 2;
 export const KILL_COOL_OK = 10000;

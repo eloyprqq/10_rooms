@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=64";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=64";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=64";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=64";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=64";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=64";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=64";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=65";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=65";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=65";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=65";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=65";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=65";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=65";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -840,17 +840,13 @@ function tickSights(dt) {
 
 function tickSampleRide(dt) {
   if (!sampleRules() || state.hiding) return false;
-  const loc = locate(player.x, player.y);
-  if (loc.kind !== "corridor") {
-    state.ride = null;
-    return false;
-  }
-  const c = corridorById(loc.id);
+  let c = state.ride ? corridorById(state.ride.id) : null;
   if (!c?.ride) {
     state.ride = null;
-    return false;
-  }
-  if (!state.ride || state.ride.id !== c.id) {
+    const loc = locate(player.x, player.y);
+    if (loc.kind !== "corridor") return false;
+    c = corridorById(loc.id);
+    if (!c?.ride) return false;
     const info = diagInfo(player.x, player.y, c);
     state.ride = { id: c.id, dir: info.t < 0.5 ? 1 : -1 };
   }

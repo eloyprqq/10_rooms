@@ -866,9 +866,6 @@ const SAMPLE_NAME = {
 export const SAMPLE_DATA = ["s2-armory", "s2-cafe", "s2-dock", "s2-supply1", "s2-supply2", "s2-execute", "s2-gym", "s2-supply3", "s2-pier"];
 
 const VOICE = {
-  "s2-execute": "사형장의 기록은 지워졌다. 샘플을 옮긴 사람은 이름을 남기지 않았다.",
-  "s2-cafe": "식당의 냄비는 아직 따뜻하다. 누군가 밤사이에 음식을 끓였다.",
-  "s2-gym": "헬스장의 바닥에는 젖은 발자국이 실험실 쪽으로 이어져 있다.",
   "s2-supply1": "보급소의 장부에서 에코샘플 한 병이 비어 있다.",
   "s2-supply2": "두 번째 보급소의 문은 아주 짧은 말로만 열린다.",
   "s2-supply3": "세 번째 보급소의 배양기는 아직 돌아가고 있다.",
@@ -876,9 +873,6 @@ const VOICE = {
 
 export const SAMPLE_TASKS = [
   ...SAMPLE_DATA.map((id) => ({ id: `data:${id}`, name: SAMPLE_NAME[id], title: "에코 샘플 올리기" })),
-  { id: "s2-voice-execute", name: "사형장", title: "음성 인식" },
-  { id: "s2-voice-cafe", name: "식당", title: "음성 인식" },
-  { id: "s2-voice-gym", name: "헬스장", title: "음성 인식" },
   { id: "s2-voice-s1", name: "보급소 1", title: "음성 인식" },
   { id: "s2-voice-s2", name: "보급소 2", title: "음성 인식" },
   { id: "s2-voice-s3", name: "보급소 3", title: "음성 인식" },
@@ -901,13 +895,13 @@ export const SAMPLE_TASKS = [
 export const SAMPLE_ROOM_TASKS = {
   "s2-reactor": ["s2-rage"],
   "s2-armory": ["s2-print-arm", "s2-check", "s2-targets", "data:s2-armory"],
-  "s2-cafe": ["s2-voice-cafe", "s2-cook", "s2-dishes", "data:s2-cafe"],
+  "s2-cafe": ["s2-cook", "s2-dishes", "data:s2-cafe"],
   "s2-dock": ["s2-print-dock", "s2-pressure", "data:s2-dock"],
   "s2-prep": ["s2-print-prep", "s2-mash"],
   "s2-supply1": ["s2-voice-s1", "s2-book", "data:s2-supply1"],
   "s2-supply2": ["s2-voice-s2", "s2-pass", "data:s2-supply2"],
-  "s2-execute": ["s2-voice-execute", "data:s2-execute"],
-  "s2-gym": ["s2-voice-gym", "s2-gym", "data:s2-gym"],
+  "s2-execute": ["data:s2-execute"],
+  "s2-gym": ["s2-gym", "data:s2-gym"],
   "s2-supply3": ["s2-voice-s3", "s2-lab", "data:s2-supply3"],
   "s2-pier": ["data:s2-pier"],
   "s2-elec": [],
@@ -927,9 +921,6 @@ function sampleActions(roomId, progress) {
   }
   if (VOICE[roomId]) {
     const id = {
-      "s2-execute": "s2-voice-execute",
-      "s2-cafe": "s2-voice-cafe",
-      "s2-gym": "s2-voice-gym",
       "s2-supply1": "s2-voice-s1",
       "s2-supply2": "s2-voice-s2",
       "s2-supply3": "s2-voice-s3",
