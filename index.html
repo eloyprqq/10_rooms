@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20" />
+  <link rel="stylesheet" href="css/style.css?v=21" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -17,7 +17,7 @@
 
   <div id="hud" class="hidden">
     <div id="taskbar">
-      <button id="task-toggle" type="button">
+      <button id="task-toggle" type="button" title="미션 목록">
         <span id="task-label">미션 0/14</span>
         <div class="task-track"><div id="task-fill"></div></div>
       </button>
@@ -31,7 +31,7 @@
       <button id="admin-power" type="button">전기 off</button>
     </div>
     <div id="hp-wrap">
-      <div class="hp-label"><span id="skin-readout">작업복</span><b id="hp-num">100</b></div>
+      <div class="hp-label"><span>체력 <i id="skin-readout">작업복</i></span><b id="hp-num">100</b></div>
       <div class="hp-track"><div id="hp-fill"></div></div>
     </div>
     <div id="status-col">
