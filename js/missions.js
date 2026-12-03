@@ -68,6 +68,7 @@ export const ANNEX_TASKS = [
 let onDone = () => {};
 let onDownload = () => {};
 let onSignal = () => {};
+let onGrant = () => {};
 let open = false;
 let token = 0;
 let raf = 0;
@@ -81,10 +82,11 @@ function has(list, id) {
 }
 
 function roomTitle(id) {
-  return ROOM_NAME[id] || ANNEX_NAME[id] || id;
+  return SAMPLE_NAME[id] || ROOM_NAME[id] || ANNEX_NAME[id] || id;
 }
 
 export function actionsFor(roomId, progress) {
+  if (String(roomId).startsWith("s2-")) return sampleActions(roomId, progress);
   const done = progress?.done || [];
   const got = progress?.got || [];
   const actions = [];
@@ -130,12 +132,24 @@ export function initMissions(handlers) {
   onDone = handlers.onDone;
   onDownload = handlers.onDownload;
   onSignal = handlers.onSignal || (() => {});
+  onGrant = handlers.onGrant || (() => {});
   const closeBtn = $("mission-close");
   if (closeBtn) closeBtn.addEventListener("click", closeMission);
 }
 
 export function missionOpen() {
   return open;
+}
+
+export function showNote(title, text) {
+  begin("기록");
+  $("mission-title").textContent = title;
+  $("mission-msg").textContent = "";
+  const note = document.createElement("p");
+  note.className = "mission-note";
+  note.style.whiteSpace = "pre-wrap";
+  note.textContent = text;
+  $("mission-body").appendChild(note);
 }
 
 export function closeMission() {
@@ -221,6 +235,19 @@ function run(action, roomId) {
   if (action.kind === "pressure") return ordered(body, msg, succeed, "upper-vent", "밸브를 순서대로 여세요.", ["1", "2", "3"]);
   if (action.kind === "bilge") return taps(body, msg, succeed, "drain-pump", "펌프를 세 번 돌리세요.", ["펌프", "펌프", "펌프"], "가동");
   if (action.kind === "grate") return taps(body, msg, succeed, "drain-grate", "막힌 격자를 들어내세요.", ["격자", "격자", "격자"], "제거");
+  if (action.kind === "voice") return voiceType(body, msg, succeed, action);
+  if (action.kind === "print") return fingerPrint(body, msg, succeed, action.task);
+  if (action.kind === "rage") return rageTry(body, msg, succeed, mine);
+  if (action.kind === "cook") return cookPot(body, msg, succeed);
+  if (action.kind === "dishes") return washDishes(body, msg, succeed);
+  if (action.kind === "check") return ordered(body, msg, succeed, action.task, "부품을 순서대로 확인하세요.", ["총열", "탄창", "방아쇠"]);
+  if (action.kind === "targets") return shootTargets(body, msg, succeed);
+  if (action.kind === "vent-pressure") return pullDown(body, msg, succeed, action.task, "밸브를 끝까지 내려 압력을 빼세요.");
+  if (action.kind === "mash") return mashKeys(body, msg, succeed, action.task);
+  if (action.kind === "pass") return passCode(body, msg, succeed);
+  if (action.kind === "lab") return waitBar(body, msg, succeed, action.task, 5000, "샘플이 반응하는 중이다.");
+  if (action.kind === "record") return waitBar(body, msg, succeed, action.task, 800, "기록을 가방에 넣는다.");
+  if (action.kind === "gym") return gymSet(body, msg, mine);
 }
 
 export function openSediment() {
@@ -808,4 +835,341 @@ function pipes(body, msg, succeed) {
     row.appendChild(el);
   }
   body.appendChild(row);
+}
+
+const SAMPLE_NAME = {
+  "s2-reactor": "원자로",
+  "s2-armory": "무기고",
+  "s2-cafe": "식당",
+  "s2-dock": "도킹장",
+  "s2-prep": "선착준비실",
+  "s2-supply1": "보급소 1",
+  "s2-supply2": "보급소 2",
+  "s2-execute": "사형장",
+  "s2-gym": "헬스장",
+  "s2-supply3": "보급소 3",
+  "s2-pier": "선착장",
+  "s2-elec": "전기실",
+};
+
+export const SAMPLE_DATA = ["s2-armory", "s2-cafe", "s2-dock", "s2-supply1", "s2-supply2", "s2-execute", "s2-gym", "s2-supply3", "s2-pier"];
+
+const VOICE = {
+  "s2-execute": "사형장의 기록은 지워졌다. 샘플을 옮긴 사람은 이름을 남기지 않았다.",
+  "s2-cafe": "식당의 냄비는 아직 따뜻하다. 누군가 밤사이에 음식을 끓였다.",
+  "s2-gym": "헬스장의 바닥에는 젖은 발자국이 실험실 쪽으로 이어져 있다.",
+  "s2-supply1": "보급소의 장부에서 에코샘플 한 병이 비어 있다.",
+  "s2-supply2": "두 번째 보급소의 문은 아주 짧은 말로만 열린다.",
+  "s2-supply3": "세 번째 보급소의 배양기는 아직 돌아가고 있다.",
+};
+
+export const SAMPLE_TASKS = [
+  ...SAMPLE_DATA.map((id) => ({ id: `data:${id}`, name: SAMPLE_NAME[id], title: "에코 샘플 올리기" })),
+  { id: "s2-voice-execute", name: "사형장", title: "음성 인식" },
+  { id: "s2-voice-cafe", name: "식당", title: "음성 인식" },
+  { id: "s2-voice-gym", name: "헬스장", title: "음성 인식" },
+  { id: "s2-voice-s1", name: "보급소 1", title: "음성 인식" },
+  { id: "s2-voice-s2", name: "보급소 2", title: "음성 인식" },
+  { id: "s2-voice-s3", name: "보급소 3", title: "음성 인식" },
+  { id: "s2-print-arm", name: "무기고", title: "지문 인식" },
+  { id: "s2-print-dock", name: "도킹장", title: "지문 인식" },
+  { id: "s2-print-prep", name: "선착준비실", title: "지문 인식" },
+  { id: "s2-rage", name: "원자로", title: "광폭화" },
+  { id: "s2-cook", name: "식당", title: "음식 제조" },
+  { id: "s2-dishes", name: "식당", title: "그릇 닦기" },
+  { id: "s2-check", name: "무기고", title: "무기 점검" },
+  { id: "s2-targets", name: "무기고", title: "사격 훈련" },
+  { id: "s2-pressure", name: "도킹장", title: "압력 풀기" },
+  { id: "s2-mash", name: "선착준비실", title: "300자 입력" },
+  { id: "s2-book", name: "보급소 1", title: "기록 확인" },
+  { id: "s2-pass", name: "보급소 2", title: "비밀번호" },
+  { id: "s2-lab", name: "보급소 3", title: "샘플 실험" },
+  { id: "s2-gym", name: "헬스장", title: "운동" },
+];
+
+export const SAMPLE_ROOM_TASKS = {
+  "s2-reactor": ["s2-rage"],
+  "s2-armory": ["s2-print-arm", "s2-check", "s2-targets", "data:s2-armory"],
+  "s2-cafe": ["s2-voice-cafe", "s2-cook", "s2-dishes", "data:s2-cafe"],
+  "s2-dock": ["s2-print-dock", "s2-pressure", "data:s2-dock"],
+  "s2-prep": ["s2-print-prep", "s2-mash"],
+  "s2-supply1": ["s2-voice-s1", "s2-book", "data:s2-supply1"],
+  "s2-supply2": ["s2-voice-s2", "s2-pass", "data:s2-supply2"],
+  "s2-execute": ["s2-voice-execute", "data:s2-execute"],
+  "s2-gym": ["s2-voice-gym", "s2-gym", "data:s2-gym"],
+  "s2-supply3": ["s2-voice-s3", "s2-lab", "data:s2-supply3"],
+  "s2-pier": ["data:s2-pier"],
+  "s2-elec": [],
+};
+
+function sampleActions(roomId, progress) {
+  const done = progress?.done || [];
+  const got = progress?.got || [];
+  const actions = [];
+  const absent = (id) => !done.includes(id);
+  if (SAMPLE_DATA.includes(roomId) && !got.includes(roomId) && absent(`data:${roomId}`)) {
+    actions.push({ kind: "download", label: "에코 샘플 다운로드" });
+  }
+  if (roomId === "s2-elec") {
+    const pending = SAMPLE_DATA.filter((id) => got.includes(id) && absent(`data:${id}`));
+    if (pending.length) actions.push({ kind: "upload", label: "에코 샘플 올리기", pending });
+  }
+  if (VOICE[roomId]) {
+    const id = {
+      "s2-execute": "s2-voice-execute",
+      "s2-cafe": "s2-voice-cafe",
+      "s2-gym": "s2-voice-gym",
+      "s2-supply1": "s2-voice-s1",
+      "s2-supply2": "s2-voice-s2",
+      "s2-supply3": "s2-voice-s3",
+    }[roomId];
+    if (absent(id)) actions.push({ kind: "voice", label: "음성 인식", task: id, line: VOICE[roomId] });
+  }
+  if (roomId === "s2-armory" && absent("s2-print-arm")) actions.push({ kind: "print", label: "지문 인식", task: "s2-print-arm" });
+  if (roomId === "s2-dock" && absent("s2-print-dock")) actions.push({ kind: "print", label: "지문 인식", task: "s2-print-dock" });
+  if (roomId === "s2-prep" && absent("s2-print-prep")) actions.push({ kind: "print", label: "지문 인식", task: "s2-print-prep" });
+  if (roomId === "s2-reactor" && absent("s2-rage")) actions.push({ kind: "rage", label: "광폭화 시도" });
+  if (roomId === "s2-cafe" && absent("s2-cook")) actions.push({ kind: "cook", label: "음식 제조" });
+  if (roomId === "s2-cafe" && absent("s2-dishes")) actions.push({ kind: "dishes", label: "더러운 그릇 닦기" });
+  if (roomId === "s2-armory" && absent("s2-check")) actions.push({ kind: "check", label: "무기 점검", task: "s2-check" });
+  if (roomId === "s2-armory" && absent("s2-targets")) actions.push({ kind: "targets", label: "과녁 3개 맞추기" });
+  if (roomId === "s2-dock" && absent("s2-pressure")) actions.push({ kind: "vent-pressure", label: "압력 풀기", task: "s2-pressure" });
+  if (roomId === "s2-prep" && absent("s2-mash")) actions.push({ kind: "mash", label: "300자 치기", task: "s2-mash" });
+  if (roomId === "s2-supply1" && absent("s2-book")) actions.push({ kind: "record", label: "기록 확인", task: "s2-book" });
+  if (roomId === "s2-supply2" && absent("s2-pass")) actions.push({ kind: "pass", label: "비밀번호 입력" });
+  if (roomId === "s2-supply3" && absent("s2-lab")) actions.push({ kind: "lab", label: "샘플 실험", task: "s2-lab" });
+  if (roomId === "s2-gym" && absent("s2-gym")) actions.push({ kind: "gym", label: "운동하기" });
+  return actions;
+}
+
+function waitBar(body, msg, succeed, taskId, ms, label) {
+  msg.textContent = label;
+  const bar = meter(body);
+  const started = performance.now();
+  const tick = (now) => {
+    if (!open) return;
+    const p = Math.min(1, (now - started) / ms);
+    bar.style.width = `${p * 100}%`;
+    if (p < 1) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
+    succeed(taskId);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function voiceType(body, msg, succeed, action) {
+  msg.textContent = "아래 문장을 그대로 치세요.";
+  const line = document.createElement("p");
+  line.className = "mission-note";
+  line.textContent = action.line;
+  const input = document.createElement("textarea");
+  input.className = "mission-note";
+  input.rows = 3;
+  input.style.width = "100%";
+  const go = button("확인");
+  go.addEventListener("click", () => {
+    const fold = (s) => s.replace(/\s/g, "");
+    if (fold(input.value) === fold(action.line)) succeed(action.task);
+    else msg.textContent = "문장이 다르다.";
+  });
+  body.append(line, input, go);
+}
+
+function fingerPrint(body, msg, succeed, taskId) {
+  msg.textContent = "WASD로 손가락을 칸 안에 1초 두세요.";
+  const stage = document.createElement("div");
+  stage.style.position = "relative";
+  stage.style.height = "220px";
+  stage.style.background = "#1b140f";
+  stage.style.marginTop = "8px";
+  const pad = document.createElement("div");
+  pad.style.position = "absolute";
+  pad.style.width = "54px";
+  pad.style.height = "70px";
+  pad.style.border = "2px solid #e2c14a";
+  pad.style.left = `${40 + Math.random() * 180}px`;
+  pad.style.top = `${30 + Math.random() * 90}px`;
+  const finger = document.createElement("div");
+  finger.style.position = "absolute";
+  finger.style.width = "22px";
+  finger.style.height = "28px";
+  finger.style.borderRadius = "12px";
+  finger.style.background = "#d7c4a3";
+  finger.style.left = "16px";
+  finger.style.top = "16px";
+  stage.append(pad, finger);
+  body.appendChild(stage);
+  let x = 16;
+  let y = 16;
+  let held = 0;
+  let last = performance.now();
+  const tick = (now) => {
+    if (!open) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (keysHeld("KeyA")) x -= 140 * dt;
+    if (keysHeld("KeyD")) x += 140 * dt;
+    if (keysHeld("KeyW")) y -= 140 * dt;
+    if (keysHeld("KeyS")) y += 140 * dt;
+    x = Math.max(0, Math.min(300, x));
+    y = Math.max(0, Math.min(180, y));
+    finger.style.left = `${x}px`;
+    finger.style.top = `${y}px`;
+    const pr = pad.getBoundingClientRect();
+    const fr = finger.getBoundingClientRect();
+    const inside = fr.left > pr.left && fr.right < pr.right && fr.top > pr.top && fr.bottom < pr.bottom;
+    held = inside ? held + dt : 0;
+    msg.textContent = inside ? "그대로 두세요." : "WASD로 칸 안에 넣으세요.";
+    if (held >= 1) {
+      succeed(taskId);
+      return;
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function keysHeld(code) {
+  return typeof window !== "undefined" && window.__tenKeys ? window.__tenKeys.has(code) : false;
+}
+
+function rageTry(body, msg, succeed, mine) {
+  msg.textContent = "성공 확률은 반이다. 실패하면 피해 50, 5초 뒤 다시.";
+  const go = button("광폭화");
+  let ready = 0;
+  go.addEventListener("click", () => {
+    if (mine !== token) return;
+    if (performance.now() < ready) {
+      msg.textContent = `${Math.ceil((ready - performance.now()) / 1000)}초 남았다.`;
+      return;
+    }
+    if (Math.random() < 0.5) succeed("s2-rage");
+    else {
+      ready = performance.now() + 5000;
+      onGrant("rage-fail");
+      msg.textContent = "실패했다. 5초 뒤에 다시.";
+    }
+  });
+  body.appendChild(go);
+}
+
+function cookPot(body, msg, succeed) {
+  msg.textContent = "재료를 모두 넣은 뒤 끓이세요.";
+  const need = ["면", "소스", "고기"];
+  const have = new Set();
+  const row = document.createElement("div");
+  row.className = "mission-row";
+  for (const name of need) {
+    const el = button(name);
+    el.addEventListener("click", () => {
+      have.add(name);
+      el.disabled = true;
+      msg.textContent = `${name}을 냄비에 넣었다.`;
+    });
+    row.appendChild(el);
+  }
+  const boil = button("끓이기");
+  boil.addEventListener("click", () => {
+    if (have.size < need.length) {
+      msg.textContent = "재료가 부족하다.";
+      return;
+    }
+    succeed("s2-cook");
+  });
+  body.append(row, boil);
+}
+
+function washDishes(body, msg, succeed) {
+  msg.textContent = "더러운 그릇을 모두 닦으세요.";
+  let left = 3;
+  const row = document.createElement("div");
+  row.className = "mission-row";
+  for (let i = 0; i < 3; i++) {
+    const el = button("더러운 그릇");
+    el.addEventListener("click", () => {
+      if (el.disabled) return;
+      el.disabled = true;
+      el.textContent = "깨끗하다";
+      left -= 1;
+      if (!left) succeed("s2-dishes");
+    });
+    row.appendChild(el);
+  }
+  body.appendChild(row);
+}
+
+function shootTargets(body, msg, succeed) {
+  msg.textContent = "과녁 3개를 누르세요.";
+  let left = 3;
+  const stage = document.createElement("div");
+  stage.style.position = "relative";
+  stage.style.height = "180px";
+  for (let i = 0; i < 3; i++) {
+    const el = button("과녁");
+    el.style.position = "absolute";
+    el.style.left = `${20 + i * 110}px`;
+    el.style.top = `${30 + (i % 2) * 60}px`;
+    el.addEventListener("click", () => {
+      if (el.disabled) return;
+      el.disabled = true;
+      left -= 1;
+      if (!left) succeed("s2-targets");
+    });
+    stage.appendChild(el);
+  }
+  body.appendChild(stage);
+}
+
+function mashKeys(body, msg, succeed, taskId) {
+  msg.textContent = "아무 키나 300번.";
+  let n = 0;
+  const onKey = (e) => {
+    if (!open || e.key === "Escape") return;
+    n += 1;
+    msg.textContent = `${n}/300`;
+    if (n >= 300) {
+      window.removeEventListener("keydown", onKey);
+      succeed(taskId);
+    }
+  };
+  window.addEventListener("keydown", onKey);
+  body.appendChild(document.createElement("p"));
+}
+
+function passCode(body, msg, succeed) {
+  msg.textContent = "비밀번호를 치세요. 아주 짧은 두 글자.";
+  const input = document.createElement("input");
+  input.className = "mission-note";
+  input.maxLength = 12;
+  const go = button("확인");
+  go.addEventListener("click", () => {
+    if (input.value.trim() === "아이") succeed("s2-pass");
+    else msg.textContent = "비밀번호가 아니다.";
+  });
+  body.append(input, go);
+}
+
+function gymSet(body, msg, mine) {
+  msg.textContent = "운동한다. 여럿이면 두 명 이상이 해야 끝난다.";
+  const bar = meter(body);
+  const started = performance.now();
+  const tick = (now) => {
+    if (mine !== token) return;
+    const p = Math.min(1, (now - started) / 6000);
+    bar.style.width = `${p * 100}%`;
+    if (p < 1) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
+    onGrant("gym");
+    msg.textContent = "운동을 마쳤다.";
+    const stamp = token;
+    setTimeout(() => {
+      if (stamp !== token) return;
+      closeMission();
+    }, 700);
+  };
+  raf = requestAnimationFrame(tick);
 }

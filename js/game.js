@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=60";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=60";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=60";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=60";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=60";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=60";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=60";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=62";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=62";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=62";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=62";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=62";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=62";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=62";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -19,6 +19,8 @@ const ITEM = {
   clock: "시계",
   bandage: "붕대",
   cell: "에너지 캡슐",
+  book: "1",
+  spaghetti: "스파게티",
 };
 
 const MARK = {
@@ -30,6 +32,8 @@ const MARK = {
   clock: "#c4b0d4",
   bandage: "#d7d0c8",
   cell: "#8dce6a",
+  book: "#efe6d2",
+  spaghetti: "#e07a3d",
 };
 
 const PING = {
@@ -100,6 +104,7 @@ const state = {
 const player = { x: 950, y: 478, facing: 0, hp: 100, alive: true, r: 12 };
 const cam = { x: 400, y: 200 };
 const keys = new Set();
+globalThis.__tenKeys = keys;
 let pointer = false;
 const mouse = { x: 0, y: 0 };
 let selected = 0;
@@ -624,11 +629,203 @@ function meetingDone(world) {
 }
 
 function crewRules() {
-  return state.rules !== "classic";
+  return state.rules === "crew";
+}
+
+function sampleRules() {
+  return state.rules === "sample";
+}
+
+const BOOK_TEXT = `2029.7.19
+
+1번째 에코샘플을 실험했다.
+번개 맞은 식물이라고 학계에서 이름을 정한 식물이다.
+에코샘플을 넣어두고, 물을 주어봤다.
+
+아마 지구의 식물과는 달리 빠르게 자라는 것 같다.
+이 일차가 될때까지 기다려야겠다.
+
+입장하는 코드가 기억이 잘 안나서 하마터면 침실에 못 들어올 뻔했다.
+력랑이라는 동료가 도와줘서 겨우 들어올 수 있었다.`;
+
+const SIGHT_BASE = 980;
+const SIGHT_LOCK = 190;
+const SIGHT_MONSTER = SIGHT_BASE + 86 * 4;
+
+function footSpeed() {
+  return 230 * (state.speedBuff || 1);
+}
+
+function inSampleLeft(x, y) {
+  const loc = locate(x, y);
+  if (loc.kind === "room") return sampleLeft(loc.id);
+  if (loc.kind === "corridor") {
+    const c = corridorById(loc.id);
+    return !!(c && sampleLeft(c.a) && sampleLeft(c.b));
+  }
+  return false;
+}
+
+function nearWardrobe() {
+  if (!sampleRules()) return null;
+  for (const ward of sampleWardrobes()) {
+    if (Math.hypot(player.x - (ward.x + ward.w / 2), player.y - (ward.y + ward.h / 2)) < 70) return ward;
+  }
+  return null;
+}
+
+function prepareSample() {
+  openSample();
+  const vision = applySampleMonsters(sim);
+  const homes = ["s2-reactor", "s2-armory", "s2-dock", "s2-supply2", "s2-cafe", "s2-supply1", "s2-prep"];
+  state.sights = [];
+  for (let i = 0; i < vision; i++) {
+    const spot = roomCenter(homes[i % homes.length]);
+    state.sights.push({
+      id: `sight-${i + 1}`,
+      x: spot.x + (i - 1) * 30,
+      y: spot.y,
+      facing: 0,
+      goal: null,
+      bite: 0,
+    });
+  }
+  state.hiding = null;
+  state.speedBuff = 1;
+  state.gymDone = [];
+  const spawn = roomCenter("s2-prep");
+  player.x = spawn.x;
+  player.y = spawn.y + 40;
+  cam.x = player.x - viewW / 2;
+  cam.y = player.y - viewH / 2;
+  if (!state.multi) {
+    const box = roomCenter("s2-supply1");
+    ground.push({ ...makeItem("flashlight"), x: box.x + 40, y: box.y });
+  }
+  toast("사라진 샘플. 시각 괴물은 왼쪽 구역을 벗어나지 않는다.");
+}
+
+function visionLocked() {
+  if (!sampleRules() || !state.sights?.length) return false;
+  const people = [];
+  if (player.alive && !state.hiding) people.push(player);
+  for (const o of others()) if (o.alive !== false && !o.hide) people.push(o);
+  for (const m of state.sights) {
+    for (const p of people) {
+      if (!inSampleLeft(p.x, p.y)) continue;
+      if (Math.hypot(p.x - m.x, p.y - m.y) <= SIGHT_MONSTER) return true;
+    }
+  }
+  return false;
+}
+
+function sightWalk(x, y) {
+  return isWalkable(x, y) && inSampleLeft(x, y);
+}
+
+function stepSight(m, tx, ty, dist) {
+  const dx = tx - m.x;
+  const dy = ty - m.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const step = Math.min(dist, len);
+  const nx = m.x + (dx / len) * step;
+  const ny = m.y + (dy / len) * step;
+  const ox = m.x;
+  const oy = m.y;
+  if (sightWalk(nx, m.y)) m.x = nx;
+  if (sightWalk(m.x, ny)) m.y = ny;
+  if (Math.hypot(m.x - ox, m.y - oy) < 0.4) m.goal = null;
+  m.facing = Math.atan2(dy, dx);
+}
+
+function tickSights(dt) {
+  if (!sampleRules() || state.paused || state.phase !== "play" || state.meeting) return;
+  if (state.multi && !amHost()) return;
+  const speed = footSpeed();
+  const people = [];
+  if (player.alive && !state.hiding) people.push({ id: bodyId(), x: player.x, y: player.y });
+  for (const o of others()) if (o.alive !== false) people.push({ id: o.id, x: o.x, y: o.y });
+  for (const m of state.sights || []) {
+    let target = null;
+    let best = SIGHT_MONSTER;
+    for (const p of people) {
+      if (!inSampleLeft(p.x, p.y)) continue;
+      const d = Math.hypot(p.x - m.x, p.y - m.y);
+      if (d < best) {
+        best = d;
+        target = p;
+      }
+    }
+    if (target) {
+      stepSight(m, target.x, target.y, (best <= SIGHT_BASE * 0.5 ? speed : speed * 0.5) * dt);
+      if (best < 34 && performance.now() > (m.bite || 0)) {
+        m.bite = performance.now() + 1500;
+        if (target.id === bodyId()) hurt(99, "monster");
+        else if (state.multi) pushRoom({ sightHitAt: Date.now(), sightHitId: target.id });
+      }
+    } else {
+      if (!m.goal || Math.hypot(m.goal.x - m.x, m.goal.y - m.y) < 28) {
+        const homes = ["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"];
+        m.goal = roomCenter(homes[Math.floor(Math.random() * homes.length)]);
+      }
+      stepSight(m, m.goal.x, m.goal.y, speed * 0.35 * dt);
+    }
+  }
+}
+
+function tickSampleRide(dt) {
+  if (!sampleRules() || state.hiding) return false;
+  const loc = locate(player.x, player.y);
+  if (loc.kind !== "corridor") {
+    state.ride = null;
+    return false;
+  }
+  const c = corridorById(loc.id);
+  if (!c?.ride) {
+    state.ride = null;
+    return false;
+  }
+  if (!state.ride || state.ride.id !== c.id) {
+    const info = diagInfo(player.x, player.y, c);
+    state.ride = { id: c.id, dir: info.t < 0.5 ? 1 : -1 };
+  }
+  const len = Math.hypot(c.x2 - c.x1, c.y2 - c.y1) || 1;
+  const info = diagInfo(player.x, player.y, c);
+  const t = info.t + state.ride.dir * (160 * dt) / len;
+  if (t <= 0.02 || t >= 0.98) {
+    const spot = roomCenter(t <= 0.02 ? c.a : c.b);
+    player.x = spot.x;
+    player.y = spot.y;
+    state.ride = null;
+    return true;
+  }
+  player.x = c.x1 + (c.x2 - c.x1) * t;
+  player.y = c.y1 + (c.y2 - c.y1) * t;
+  return true;
+}
+
+function noteGym(id) {
+  if (!state.gymDone) state.gymDone = [];
+  if (!state.gymDone.includes(id)) state.gymDone.push(id);
+  const humans = state.multi && state.roomData?.players ? Object.keys(state.roomData.players).length : 1;
+  const need = humans >= 2 ? 2 : 1;
+  if (state.gymDone.length >= need) finishTask("s2-gym", true);
+  else toast(`운동 ${state.gymDone.length}/${need}`);
+}
+
+function giveBook() {
+  if (inv.length >= 4) {
+    const i = Math.floor(Math.random() * inv.length);
+    const dropped = inv.splice(i, 1)[0];
+    toast(`${ITEM[dropped.type] || "물건"}을 빼고 책을 넣었다.`);
+  }
+  inv.push(makeItem("book"));
+  state.dirty = true;
+  toast("책 1이 가방에 들어왔다.");
 }
 
 function applyRules(data) {
-  if (data?.rules === "classic" || data?.rules === "crew") state.rules = data.rules;
+  if (data?.rules === "classic" || data?.rules === "crew" || data?.rules === "sample") state.rules = data.rules;
 }
 
 function assignCrew() {
@@ -1351,6 +1548,12 @@ function pushPresence() {
 function resetRun(difficulty) {
   resetSky();
   resetAnnex();
+  resetSample();
+  state.sights = [];
+  state.hiding = null;
+  state.speedBuff = 1;
+  state.gymDone = [];
+  state.ride = null;
   state.bossFight = false;
   state.eye = null;
   state.eyeScene = null;
@@ -1410,7 +1613,7 @@ function resetRun(difficulty) {
   player.y = spawn.y;
   sim = createMatch(difficulty);
   ghosts = new Map();
-  if (!state.multi) {
+  if (!state.multi && !sampleRules()) {
     const s2 = roomCenter("supply2");
     const s1 = roomCenter("supply1");
     ground.push({ ...makeItem("flashlight"), x: s2.x + 36, y: s2.y + 20 });
@@ -1425,7 +1628,8 @@ function beginSingle() {
   state.phase = "boot";
   resetRun(state.difficulty);
   state.synced = true;
-  if (crewRules()) assignCrew();
+  if (sampleRules()) prepareSample();
+  else if (crewRules()) assignCrew();
   state.phase = "play";
   hide("menu");
   show("hud");
@@ -1456,7 +1660,9 @@ async function beginMatchLocal(world) {
   if (state.admin) toast("관리자 권한. 시각과 괴물 위치가 보인다.");
   if (state.multi && amHost() && !world) await replaceLoot(starterLoot());
   if (state.multi) syncGround(state.roomData?.loot);
-  if (crewRules() && (!state.multi || amHost()) && !world) assignCrew();
+  if (sampleRules() && (!state.multi || amHost()) && !world) prepareSample();
+  else if (sampleRules()) openSample();
+  else if (crewRules() && (!state.multi || amHost()) && !world) assignCrew();
   if (state.multi && amHost()) {
     await publish();
     publishBoss(true);
@@ -1536,8 +1742,20 @@ function busy() {
   return minigameOpen() || missionOpen();
 }
 
-function finishTask(roomId, quiet) {
+function grantSampleReward(roomId) {
+  if (roomId === "s2-cook") {
+    inv.push(makeItem("spaghetti"));
+    toast("스파게티를 만들었다.");
+  } else if (roomId === "s2-book") giveBook();
+  else if (roomId === "s2-pass") {
+    inv.push(makeItem("cross"), makeItem("cross"));
+    toast("십자가를 두 개 받았다.");
+  }
+}
+
+function finishTask(roomId, quiet, remote) {
   if (!sim || !roomId) return;
+  if (!remote) grantSampleReward(roomId);
   if (state.multi && !amHost()) {
     signal({ taskAt: Date.now(), taskKind: "done", taskRoom: String(roomId) });
     return;
@@ -1551,10 +1769,13 @@ function finishTask(roomId, quiet) {
   if (!task) return;
   sim.doneTasks.push(roomId);
   if (roomId === "shields") sim.shieldsAt = performance.now();
-  const line = task.id.startsWith("data:") ? `${task.name} 데이터를 올렸다.` : `${task.name} · ${task.title} 완료.`;
-  if (!sim.worldOpen && coreDoneCount() >= TASKS.length) noteProgress();
+  const line = task.id.startsWith("data:") ? `${task.name} ${sampleRules() ? "샘플을 올렸다." : "데이터를 올렸다."}` : `${task.name} · ${task.title} 완료.`;
+  if (sampleRules()) {
+    if (sampleDone()) endMatch("사라진 샘플을 되찾았다.");
+    else if (!quiet) toast(line);
+  } else if (!sim.worldOpen && coreDoneCount() >= TASKS.length) noteProgress();
   else if (!quiet) toast(line);
-  noteSky();
+  if (!sampleRules()) noteSky();
   updateTaskbar();
   if (state.multi && amHost()) publish();
 }
@@ -1610,7 +1831,12 @@ function syncTasks(list) {
 }
 
 function findTask(id) {
-  return TASKS.find((task) => task.id === id) || ANNEX_TASKS.find((task) => task.id === id);
+  return TASKS.find((task) => task.id === id) || ANNEX_TASKS.find((task) => task.id === id) || SAMPLE_TASKS.find((task) => task.id === id);
+}
+
+function sampleDone() {
+  const done = sim?.doneTasks || [];
+  return SAMPLE_TASKS.every((task) => done.includes(task.id));
 }
 
 function coreDoneCount() {
@@ -1619,6 +1845,7 @@ function coreDoneCount() {
 }
 
 function missionSpan() {
+  if (sampleRules()) return SAMPLE_TASKS;
   return annexIsOpen() ? TASKS.concat(ANNEX_TASKS) : TASKS;
 }
 
@@ -1650,9 +1877,12 @@ function updateTaskbar() {
     li.className = on ? "done" : "";
     if (task.id.startsWith("data:")) {
       const room = task.id.slice(5);
-      if (on) li.textContent = `✓ ${task.name}  데이터 업로드`;
-      else if (got.includes(room)) li.textContent = `↓ ${task.name}  데이터 받음 · 전기실`;
-      else li.textContent = `· ${task.name}  데이터 다운로드`;
+      const down = sampleRules() ? "에코 샘플 다운로드" : "데이터 다운로드";
+      const up = sampleRules() ? "에코 샘플 올리기" : "데이터 업로드";
+      const held = sampleRules() ? "에코 샘플 받음 · 전기실" : "데이터 받음 · 전기실";
+      if (on) li.textContent = `✓ ${task.name}  ${up}`;
+      else if (got.includes(room)) li.textContent = `↓ ${task.name}  ${held}`;
+      else li.textContent = `· ${task.name}  ${down}`;
     } else li.textContent = `${on ? "✓" : "·"} ${task.name}  ${task.title}`;
     ul.appendChild(li);
   }
@@ -1685,6 +1915,15 @@ const WEST_ROOMS = new Set(["spare", "hold", "cool", "filter", "archive", "settl
 
 function incompleteRooms() {
   const done = new Set(sim?.doneTasks || []);
+  if (sampleRules()) {
+    const ids = [];
+    for (const [roomId, tasks] of Object.entries(SAMPLE_ROOM_TASKS)) {
+      if (tasks.some((id) => !done.has(id))) ids.push(roomId);
+    }
+    const got = sim?.dataGot || [];
+    if (SAMPLE_TASKS.some((task) => task.id.startsWith("data:") && got.includes(task.id.slice(5)) && !done.has(task.id))) ids.push("s2-elec");
+    return ids;
+  }
   const open = annexIsOpen();
   const ids = [];
   for (const [roomId, tasks] of Object.entries(ROOM_TASKS)) {
@@ -1751,6 +1990,19 @@ function takeGround(best) {
 
 function interact() {
   if (state.phase !== "play" || !player.alive || busy() || state.meeting) return;
+  if (state.hiding) {
+    state.hiding = null;
+    toast("장롱에서 나왔다.");
+    return;
+  }
+  const ward = nearWardrobe();
+  if (ward) {
+    state.hiding = ward.id;
+    player.x = ward.x + ward.w / 2;
+    player.y = ward.y + ward.h / 2;
+    toast("장롱에 숨었다.");
+    return;
+  }
   if (nearLever()) {
     requestHalt();
     return;
@@ -1903,6 +2155,14 @@ function useSelected() {
     reviveCrew(target.id, player.x, player.y);
     removeItem(item);
     toast("붕대를 감았다.");
+  } else if (item.type === "spaghetti") {
+    player.hp = 100;
+    removeItem(item);
+    playPickup();
+    toast("스파게티를 먹었다.");
+    pushPresence();
+  } else if (item.type === "book") {
+    showNote("1", BOOK_TEXT);
   } else if (item.type === "clock") {
     toast(`시각 ${sim.time}. 시계는 ${Math.max(0, Math.ceil(item.left))} 남았다.`);
   }
@@ -1942,7 +2202,12 @@ function onRoom(data) {
     if (!amHost()) applyBoss(data.boss);
     return;
   }
-  if (data.phase === "playing" && state.phase === "play") {
+    if (data.phase === "playing" && state.phase === "play") {
+    if (Array.isArray(data.sights) && !amHost()) state.sights = data.sights;
+    if (data.sightHitAt && data.sightHitId === bodyId() && data.sightHitAt !== state.seen.sightHit && player.alive) {
+      state.seen.sightHit = data.sightHitAt;
+      hurt(99, "monster");
+    }
     syncGround(data.loot);
     if (!amHost()) {
       catchUp(data.world);
@@ -2031,6 +2296,10 @@ function onRoom(data) {
           }
         }
       }
+      if (data.gymAt && data.gymAt !== state.seen.gym && data.gymBy) {
+        state.seen.gym = data.gymAt;
+        noteGym(data.gymBy);
+      }
       if (data.voteCall && data.voteCall !== state.seen.voteCall) {
         state.seen.voteCall = data.voteCall;
         if (!state.meeting && Date.now() >= (state.voteReadyAt || 0)) openMeeting("call", true);
@@ -2048,7 +2317,7 @@ function onRoom(data) {
         state.seen.task = data.taskAt;
         if (data.taskKind === "download") noteDownload(data.taskRoom);
         else if (data.taskKind === "adminAll") applyCompleteAll();
-        else finishTask(data.taskRoom);
+        else finishTask(data.taskRoom, false, true);
       }
     }
     const me = data.players?.[bodyId()];
@@ -2092,7 +2361,7 @@ function renderLobby(data) {
     })
     .join("");
   const n = players.length;
-  const ver = data.rules === "classic" ? "원래" : "지금";
+  const ver = data.rules === "classic" ? "원래" : data.rules === "sample" ? "사라진 샘플" : "지금";
   const start = $("lobby-start");
   if (start) {
     start.classList.toggle("hidden", !amHost());
@@ -2120,10 +2389,12 @@ function resize() {
 
 function movePlayer(dt) {
   if (state.paused || busy() || eyeSceneHold() || state.meeting) return;
+  if (state.hiding) return;
   if (!player.alive && !isGhost()) return;
   if ($("map-overlay").classList.contains("hidden") === false) return;
   if (!$("cctv-overlay").classList.contains("hidden")) return;
   if (tickCableRide(dt)) return;
+  if (tickSampleRide(dt)) return;
   let x = 0;
   let y = 0;
   if (keys.has("KeyW") || keys.has("ArrowUp")) y -= 1;
@@ -2134,7 +2405,7 @@ function movePlayer(dt) {
   const boost = performance.now() < state.boostUntil ? 1.5 : 1;
   const cheat = state.admin && state.adminFast && !inBossFight() ? 2 : 1;
   const chase = inChase() ? 1.5 : 1;
-  const speed = (state.phase === "lobby" ? 240 : 230) * boost * cheat * chase;
+  const speed = (state.phase === "lobby" ? 240 : footSpeed()) * boost * cheat * chase;
   let dx = 0;
   let dy = 0;
   if (len) {
@@ -2457,6 +2728,8 @@ function updateHud(lamp) {
 
 function promptText() {
   if (isGhost()) return "유령 · Z 위험 · X 여기 · C 따라와";
+  if (state.hiding) return "E  장롱에서 나오다";
+  if (nearWardrobe()) return "E  장롱에 숨다";
   if (nearLever()) return sim.reactorHalted ? "레버는 내려가 있다" : "E  레버를 내리다";
   const gateLine = gatePrompt();
   const loc = locate(player.x, player.y);
@@ -3766,7 +4039,8 @@ function drawDark(w, h, lamp, now) {
   if (!ghost && (inChase() || ["endless", "trial", "cable"].includes(locate(player.x, player.y).id))) {
     dark = Math.min(0.78, dark + chaseFlicker(now));
   }
-  const rad = lit ? 980 : 120;
+  const rad = visionLocked() ? SIGHT_LOCK : sampleRules() && locate(player.x, player.y).id === "s2-dark" ? 210 : lit ? 980 : 120;
+  if (visionLocked() || (sampleRules() && locate(player.x, player.y).id === "s2-dark")) dark = Math.max(dark, 0.92);
   if (!darkLayer) darkLayer = document.createElement("canvas");
   if (darkLayer.width !== Math.ceil(w) || darkLayer.height !== Math.ceil(h)) {
     darkLayer.width = Math.ceil(w);
@@ -3819,6 +4093,30 @@ function drawFacility(now, lamp) {
   if (annex) ctx.drawImage(annex.canvas, annex.x, annex.y);
   const sky = skyLayer();
   if (sky) ctx.drawImage(sky.canvas, sky.x, sky.y);
+  const sample = sampleLayer();
+  if (sample) ctx.drawImage(sample.canvas, sample.x, sample.y);
+  if (sampleRules()) {
+    for (const ward of sampleWardrobes()) {
+      ctx.fillStyle = state.hiding === ward.id ? "#3a342c" : "#2a241c";
+      ctx.fillRect(ward.x, ward.y, ward.w, ward.h);
+      ctx.strokeStyle = "#8a7560";
+      ctx.strokeRect(ward.x, ward.y, ward.w, ward.h);
+    }
+    for (const m of state.sights || []) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.facing || 0);
+      ctx.fillStyle = "#f4efe4";
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#10141a";
+      ctx.beginPath();
+      ctx.ellipse(8, 0, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
   paintSkyLive(ctx);
   drawCableRide();
   drawEyeCombat();
@@ -4038,6 +4336,7 @@ function loop(now) {
         tickReactor();
         tickChoke(dt);
         tickCrew(dt);
+        tickSights(dt);
       }
       tickMeeting();
       tickEye(dt);
@@ -4051,6 +4350,12 @@ function loop(now) {
     if (state.multi && state.phase === "play" && now - state.lastPush > 120) {
       state.lastPush = now;
       pushPresence();
+    }
+    if (sampleRules() && state.multi && amHost() && state.phase === "play" && now - (state.sightPush || 0) > 150) {
+      state.sightPush = now;
+      pushRoom({
+        sights: (state.sights || []).map((m) => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), facing: m.facing || 0 })),
+      });
     }
     if (crewRules() && state.multi && amHost() && state.phase === "play" && now - state.crewPush > 150) {
       state.crewPush = now;
@@ -4098,7 +4403,7 @@ function hostStart() {
   state.difficulty = data.difficulty || state.difficulty;
   void (async () => {
     await beginMatchLocal(null);
-    pushRoom({ phase: "playing", countdownEnd: 0, difficulty: state.difficulty, rules: state.rules === "classic" ? "classic" : "crew" });
+    pushRoom({ phase: "playing", countdownEnd: 0, difficulty: state.difficulty, rules: state.rules === "classic" ? "classic" : state.rules === "sample" ? "sample" : "crew" });
   })();
 }
 
@@ -4190,7 +4495,7 @@ function bind() {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#rules .diff").forEach((b) => b.classList.remove("on"));
       btn.classList.add("on");
-      state.rules = btn.dataset.rules === "classic" ? "classic" : "crew";
+      state.rules = btn.dataset.rules === "classic" ? "classic" : btn.dataset.rules === "sample" ? "sample" : "crew";
     });
   }
   for (const btn of document.querySelectorAll("#diffs .diff")) {
@@ -4281,7 +4586,20 @@ function bind() {
   paintSkins();
   try {
     initMinigames({ onPower: fixPower, onReactor: fixReactor, onGate: finishGate });
-    initMissions({ onDone: finishTask, onDownload: noteDownload, onSignal: clearSediment });
+    initMissions({
+      onDone: finishTask,
+      onDownload: noteDownload,
+      onSignal: clearSediment,
+      onGrant: (kind) => {
+        if (kind === "rage-fail") hurt(50, "stim");
+        if (kind === "gym") {
+          state.speedBuff = 1.3;
+          toast("다리가 영구히 가벼워졌다.");
+          if (!state.multi || amHost()) noteGym(bodyId());
+          else signal({ gymAt: Date.now(), gymBy: bodyId() });
+        }
+      },
+    });
   } catch (err) {
     console.error(err);
   }

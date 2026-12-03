@@ -247,6 +247,7 @@ function activeRooms() {
   let list = ROOMS;
   if (annexOpen) list = list.concat(ANNEX);
   if (skyOpen) list = list.concat(SKY);
+  if (sampleOpen) list = list.concat(SAMPLE);
   return list;
 }
 
@@ -757,11 +758,13 @@ export function whichWorld(x, y) {
     const room = roomById(loc.id);
     if (room?.world === 1) return 1;
     if (room?.world === 2) return 2;
+    if (room?.world === 3) return 3;
   }
   if (loc.kind === "corridor") {
     const c = corridorById(loc.id);
     if (c?.world === 1) return 1;
     if (c?.world === 2) return 2;
+    if (c?.world === 3) return 3;
   }
   if (annexOpen && x < byId.garden.x - 4) return 1;
   return 0;
@@ -871,9 +874,9 @@ export function annexLayer() {
 }
 
 function worldFrame(mode) {
-  const rooms = mode === 2 ? SKY : mode === 1 ? ANNEX : ROOMS;
+  const rooms = mode === 3 ? SAMPLE : mode === 2 ? SKY : mode === 1 ? ANNEX : ROOMS;
   const halls =
-    mode === 2 ? skyCorridors : mode === 1 ? annexCorridors : CORRIDORS.filter((c) => !c.world);
+    mode === 3 ? sampleCorridors : mode === 2 ? skyCorridors : mode === 1 ? annexCorridors : CORRIDORS.filter((c) => !c.world);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -1019,7 +1022,7 @@ export function drawSchematic(ctx, w, h, player, others = []) {
 }
 
 export function drawMinimap(ctx, w, h, player, monsters = [], world = 0, pending = []) {
-  const frame = worldFrame(world === 2 ? 2 : world === 1 ? 1 : 0);
+  const frame = worldFrame(world === 3 ? 3 : world === 2 ? 2 : world === 1 ? 1 : 0);
   const pendingSet = new Set(pending || []);
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#171b22";
@@ -1089,7 +1092,7 @@ export function drawMinimap(ctx, w, h, player, monsters = [], world = 0, pending
   ctx.font = '700 22px "IBM Plex Sans KR", sans-serif';
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText(world === 2 ? "WORLD 2" : world === 1 ? "WORLD 1" : "WORLD 0", 10, 8);
+  ctx.fillText(world === 3 ? "사라진 샘플" : world === 2 ? "WORLD 2" : world === 1 ? "WORLD 1" : "WORLD 0", 10, 8);
   if (hereName) {
     ctx.font = '700 20px "IBM Plex Sans KR", sans-serif';
     ctx.fillText(hereName, 10, 34);
@@ -1112,4 +1115,220 @@ export function fitPoint(x, y, w, h) {
   const pad = 28;
   const scale = Math.min((w - pad * 2) / (WORLD.maxX - 40), (h - pad * 2) / (WORLD.maxY - 20));
   return { x: pad - 40 * scale + x * scale, y: pad - 10 * scale + y * scale, scale };
+}
+
+const SX = 14800;
+const SY = 14800;
+const SW = 640;
+const SH = 460;
+const STEP = SW + 280;
+
+function sampleRoom(id, name, x, y, floor, dress) {
+  const room = {
+    id,
+    name,
+    num: 0,
+    world: 3,
+    x,
+    y,
+    w: id === "s2-dark" ? 200 : SW,
+    h: id === "s2-dark" ? 3 * STEP + SH : SH,
+    skip: id === "s2-dark" ? 0 : 0.12,
+    floor,
+    accent: "#c8b8a0",
+    dress,
+  };
+  byId[id] = room;
+  return room;
+}
+
+function at(col, row) {
+  return { x: SX + col * STEP, y: SY + row * STEP };
+}
+
+const pReactor = at(2, 0);
+const pArm = at(1, 1);
+const pCafe = at(2, 1);
+const pDock = at(0, 2);
+const pPrep = at(1, 2);
+const pS1 = at(0, 3);
+const pS2 = at(1, 3);
+const darkX = pCafe.x + SW + 90;
+const rightX = darkX + 200 + 90;
+const pExec = { x: rightX, y: pCafe.y };
+const pGym = { x: rightX, y: pPrep.y };
+const pS3 = { x: rightX + STEP, y: pPrep.y };
+const pPier = { x: rightX, y: pS1.y };
+const pElec = { x: rightX + STEP, y: pS1.y + 240 };
+
+const SAMPLE = [
+  sampleRoom("s2-reactor", "원자로", pReactor.x, pReactor.y, "#6c585c", "tank"),
+  sampleRoom("s2-armory", "무기고", pArm.x, pArm.y, "#6a6156", "crate"),
+  sampleRoom("s2-cafe", "식당", pCafe.x, pCafe.y, "#6c615c", "console"),
+  sampleRoom("s2-dock", "도킹장", pDock.x, pDock.y, "#5c6470", "pipe"),
+  sampleRoom("s2-prep", "선착준비실", pPrep.x, pPrep.y, "#59616c", "console"),
+  sampleRoom("s2-supply1", "보급소 1", pS1.x, pS1.y, "#6a6156", "crate"),
+  sampleRoom("s2-supply2", "보급소 2", pS2.x, pS2.y, "#6a6156", "crate"),
+  sampleRoom("s2-dark", "어두운 복도", darkX, SY, "#14161c", "pipe"),
+  sampleRoom("s2-execute", "사형장", pExec.x, pExec.y, "#5c5860", "console"),
+  sampleRoom("s2-gym", "헬스장", pGym.x, pGym.y, "#5f6b58", "crate"),
+  sampleRoom("s2-supply3", "보급소 3", pS3.x, pS3.y, "#6a6156", "crate"),
+  sampleRoom("s2-pier", "선착장", pPier.x, pPier.y, "#56616a", "pipe"),
+  sampleRoom("s2-elec", "전기실", pElec.x, pElec.y, "#59616c", "console"),
+];
+
+const SAMPLE_LEFT = new Set(["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"]);
+
+function hallAt(id, leftId, rightId) {
+  const left = byId[leftId];
+  const right = byId[rightId];
+  const y = (left.h < right.h ? left.y + left.h / 2 : right.y + right.h / 2) - 64;
+  const x = left.x + left.w;
+  return { id, a: leftId, b: rightId, x, y, w: Math.max(40, right.x - x), h: 128, kind: "rect", world: 3 };
+}
+
+function rideDiag(id, aId, bId) {
+  const a = byId[aId];
+  const b = byId[bId];
+  return {
+    id,
+    a: aId,
+    b: bId,
+    x1: a.x + a.w / 2,
+    y1: a.y + a.h - 24,
+    x2: b.x + b.w / 2,
+    y2: b.y + 24,
+    half: 54,
+    kind: "diag",
+    world: 3,
+    ride: true,
+  };
+}
+
+const sampleCorridors = [
+  linkV("s2-v-reactor-cafe", "s2-reactor", "s2-cafe"),
+  linkH("s2-h-arm-cafe", "s2-armory", "s2-cafe"),
+  linkV("s2-v-arm-prep", "s2-armory", "s2-prep"),
+  linkH("s2-h-dock-prep", "s2-dock", "s2-prep"),
+  linkV("s2-v-dock-s1", "s2-dock", "s2-supply1"),
+  linkV("s2-v-prep-s2", "s2-prep", "s2-supply2"),
+  linkH("s2-h-s1-s2", "s2-supply1", "s2-supply2"),
+  hallAt("s2-h-reactor-dark", "s2-reactor", "s2-dark"),
+  hallAt("s2-h-cafe-dark", "s2-cafe", "s2-dark"),
+  hallAt("s2-h-dark-exec", "s2-dark", "s2-execute"),
+  hallAt("s2-h-dark-gym", "s2-dark", "s2-gym"),
+  hallAt("s2-h-dark-pier", "s2-dark", "s2-pier"),
+  linkV("s2-v-exec-gym", "s2-execute", "s2-gym"),
+  linkH("s2-h-gym-s3", "s2-gym", "s2-supply3"),
+  linkV("s2-v-gym-pier", "s2-gym", "s2-pier"),
+  rideDiag("s2-cable", "s2-reactor", "s2-prep"),
+  rideDiag("s2-echo", "s2-pier", "s2-elec"),
+];
+for (const c of sampleCorridors) c.world = 3;
+
+const SAMPLE_WARDS = SAMPLE.filter((room) => SAMPLE_LEFT.has(room.id)).map((room) => ({
+  id: `ward-${room.id}`,
+  room: room.id,
+  x: room.x + 42,
+  y: room.y + 42,
+  w: 78,
+  h: 118,
+}));
+
+let sampleOpen = false;
+let sampleCache = null;
+
+export function sampleIsOpen() {
+  return sampleOpen;
+}
+
+export function sampleWardrobes() {
+  return SAMPLE_WARDS;
+}
+
+export function sampleLeft(id) {
+  return SAMPLE_LEFT.has(id);
+}
+
+export function openSample() {
+  if (sampleOpen) return;
+  sampleOpen = true;
+  for (const c of sampleCorridors) {
+    CORRIDORS.push(c);
+    corrById[c.id] = c;
+  }
+  for (const room of SAMPLE) {
+    WORLD.minX = Math.min(WORLD.minX, room.x - 80);
+    WORLD.minY = Math.min(WORLD.minY, room.y - 80);
+    WORLD.maxX = Math.max(WORLD.maxX, room.x + room.w + 80);
+    WORLD.maxY = Math.max(WORLD.maxY, room.y + room.h + 80);
+  }
+  sampleCache = null;
+}
+
+export function resetSample() {
+  if (!sampleOpen) return;
+  for (const c of sampleCorridors) {
+    const i = CORRIDORS.indexOf(c);
+    if (i >= 0) CORRIDORS.splice(i, 1);
+    delete corrById[c.id];
+  }
+  sampleOpen = false;
+  sampleCache = null;
+  if (!annexOpen && !skyOpen) {
+    WORLD.minX = WORLD0.minX;
+    WORLD.minY = WORLD0.minY;
+    WORLD.maxX = WORLD0.maxX;
+    WORLD.maxY = WORLD0.maxY;
+  }
+}
+
+export function sampleLayer() {
+  if (!sampleOpen) return null;
+  if (sampleCache) return sampleCache;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const grow = (x, y) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  };
+  for (const room of SAMPLE) {
+    grow(room.x - 8, room.y - 8);
+    grow(room.x + room.w + 8, room.y + room.h + 8);
+  }
+  for (const c of sampleCorridors) {
+    if (c.kind === "diag") {
+      grow(Math.min(c.x1, c.x2), Math.min(c.y1, c.y2));
+      grow(Math.max(c.x1, c.x2), Math.max(c.y1, c.y2));
+    } else {
+      grow(c.x - 20, c.y - 20);
+      grow(c.x + c.w + 20, c.y + c.h + 20);
+    }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(maxX - minX);
+  canvas.height = Math.ceil(maxY - minY);
+  const ctx = canvas.getContext("2d");
+  ctx.translate(-minX, -minY);
+  for (const c of sampleCorridors) {
+    if (c.kind !== "diag") continue;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#1a1e24";
+    ctx.lineWidth = c.half * 2 + 18;
+    ctx.beginPath();
+    ctx.moveTo(c.x1, c.y1);
+    ctx.lineTo(c.x2, c.y2);
+    ctx.stroke();
+    ctx.strokeStyle = "#3a414a";
+    ctx.lineWidth = c.half * 2;
+    ctx.stroke();
+  }
+  for (const c of sampleCorridors) if (c.kind === "rect") paintHall(ctx, c);
+  for (const room of SAMPLE) paintRoom(ctx, room);
+  sampleCache = { canvas, x: minX, y: minY };
+  return sampleCache;
 }

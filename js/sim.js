@@ -7,7 +7,7 @@ import {
   neighborCorridors,
   nearestCorridor,
   roomById,
-} from "./map.js?v=60";
+} from "./map.js?v=62";
 
 function shuffle(list, rng) {
   const arr = [...list];
@@ -342,4 +342,30 @@ export function applyMonsterView(state, list) {
 
 export function rollDelta(rng = Math.random) {
   return 1 + Math.floor(rng() * 3);
+}
+
+export function difficultyRank(difficulty) {
+  return { easy: 1, normal: 2, hard: 3, extreme: 4 }[difficulty] || 1;
+}
+
+export function applySampleMonsters(state, rng = Math.random) {
+  const rank = difficultyRank(state.difficulty);
+  const halls = shuffle(
+    CORRIDORS.filter((c) => c.world === 3),
+    rng
+  );
+  state.monsters = [];
+  for (let i = 0; i < rank + 2 && halls.length; i++) {
+    const c = halls[i % halls.length];
+    state.monsters.push({
+      id: i + 1,
+      place: { type: "corridor", id: c.id },
+      lockUntil: 0,
+      exposure: {},
+    });
+  }
+  state.power = true;
+  state.powerHoldUntil = 999999;
+  state.reactorHalted = true;
+  return rank + 1;
 }

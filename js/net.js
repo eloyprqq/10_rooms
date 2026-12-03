@@ -1,4 +1,4 @@
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=60";
+import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=62";
 
 export { isFirebaseConfigured };
 
@@ -70,7 +70,7 @@ export async function createRoom({ name, color, difficulty, skin, rules }) {
     hostId: myId,
     phase: "lobby",
     difficulty,
-    rules: rules === "classic" ? "classic" : "crew",
+    rules: rules === "classic" ? "classic" : rules === "sample" ? "sample" : "crew",
     countdownEnd: 0,
     scatterAt: 0,
     powerFixAt: 0,
