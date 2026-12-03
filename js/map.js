@@ -345,7 +345,8 @@ export function locate(x, y) {
 
 function hallWalkRect(c) {
   const reach = 72;
-  if (c.w >= c.h) return { x: c.x - reach, y: c.y, w: c.w + reach * 2, h: c.h };
+  const horizontal = c.axis ? c.axis === "h" : c.w >= c.h;
+  if (horizontal) return { x: c.x - reach, y: c.y, w: c.w + reach * 2, h: c.h };
   return { x: c.x, y: c.y - reach, w: c.w, h: c.h + reach * 2 };
 }
 
@@ -393,7 +394,8 @@ function roomDoors(room) {
   for (const c of CORRIDORS) {
     if (c.kind !== "rect") continue;
     if (c.a !== room.id && c.b !== room.id) continue;
-    if (c.w >= c.h) {
+    const horizontal = c.axis ? c.axis === "h" : c.w >= c.h;
+    if (horizontal) {
       const side = c.x >= room.x + room.w - 2 ? "e" : "w";
       doors[side].push({ a: c.y - room.y - 8, b: c.y + c.h - room.y + 8 });
     } else {
@@ -1182,9 +1184,10 @@ const SAMPLE_LEFT = new Set(["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s
 function hallAt(id, leftId, rightId) {
   const left = byId[leftId];
   const right = byId[rightId];
-  const y = (left.h < right.h ? left.y + left.h / 2 : right.y + right.h / 2) - 64;
+  const y = (left.h < right.h ? left.y + left.h / 2 : right.y + right.h / 2) - 36;
   const x = left.x + left.w;
-  return { id, a: leftId, b: rightId, x, y, w: Math.max(40, right.x - x), h: 128, kind: "rect", world: 3 };
+  const w = Math.max(40, right.x - x);
+  return { id, a: leftId, b: rightId, x, y, w, h: Math.min(72, w - 8), kind: "rect", world: 3, axis: "h" };
 }
 
 function rideDiag(id, aId, bId) {
