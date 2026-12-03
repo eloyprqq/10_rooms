@@ -1,7 +1,7 @@
 const RW = 680;
 const RH = 500;
-const COLS = [160, 1320, 2480, 3640];
-const ROWS = [140, 1120, 2100];
+const COLS = [160, 1240, 2320, 3400];
+const ROWS = [140, 1040, 1940];
 const HALL = 128;
 
 const SPEC = [
@@ -88,8 +88,8 @@ export const CORRIDORS = [
   DIAG,
 ];
 
-const ANNEX_COLS = [-4480, -3320, -2160, -1000];
-const ANNEX_ROWS = [-840, 140, 1120, 2100];
+const ANNEX_COLS = [-4160, -3080, -2000, -920];
+const ANNEX_ROWS = [-760, 140, 1040, 1940];
 
 const ANNEX_HALL = 220;
 
@@ -182,12 +182,12 @@ function skyRoom(id, name, x, y, dress, floor) {
 }
 
 export const SKY = [
-  skyRoom("skywatch", "관측대", 7800, -2200, "console", "#6a7c8a"),
-  skyRoom("skysupply", "보급소", 8960, -2200, "crate", "#8a7356"),
-  skyRoom("skyarm", "무기고", 8960, -3180, "crate", "#8a7a62"),
-  skyRoom("escape", "탈출실", 8960, -4160, "console", "#6d7a68"),
-  skyRoom("release", "괴물개방", 7800, -5140, "tank", "#8a5c56"),
-  skyRoom("trial", "도전로", 8960, -5140, "pipe", "#7a6a58"),
+  skyRoom("skywatch", "관측대", 7560, -2200, "console", "#6a7c8a"),
+  skyRoom("skysupply", "보급소", 8640, -2200, "crate", "#8a7356"),
+  skyRoom("skyarm", "무기고", 8640, -3100, "crate", "#8a7a62"),
+  skyRoom("escape", "탈출실", 8640, -4000, "console", "#6d7a68"),
+  skyRoom("release", "괴물개방", 7560, -4900, "tank", "#8a5c56"),
+  skyRoom("trial", "도전로", 8640, -4900, "pipe", "#7a6a58"),
 ];
 
 for (const room of SKY) byId[room.id] = room;
