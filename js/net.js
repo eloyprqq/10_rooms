@@ -1,4 +1,4 @@
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=52";
+import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=53";
 
 export { isFirebaseConfigured };
 
@@ -34,10 +34,11 @@ async function ensure() {
   api = dbMod;
 }
 
-function basePlayer(name, color) {
+function basePlayer(name, color, skin) {
   return {
     name,
     color,
+    skin: skin || "crew",
     x: 590,
     y: 370,
     facing: 0,
@@ -60,7 +61,7 @@ export function currentCode() {
   return roomCode;
 }
 
-export async function createRoom({ name, color, difficulty }) {
+export async function createRoom({ name, color, difficulty, skin }) {
   await ensure();
   myId = playerId();
   host = true;
@@ -74,13 +75,14 @@ export async function createRoom({ name, color, difficulty }) {
     powerFixAt: 0,
     reactorFixAt: 0,
     world: null,
-    players: { [myId]: basePlayer(name, color) },
+    boss: null,
+    players: { [myId]: basePlayer(name, color, skin) },
   });
   api.onDisconnect(api.ref(db, `rooms/${roomCode}/players/${myId}`)).remove();
   return roomCode;
 }
 
-export async function joinRoom({ code, name, color }) {
+export async function joinRoom({ code, name, color, skin }) {
   await ensure();
   myId = playerId();
   roomCode = String(code || "").trim().toUpperCase();
@@ -95,7 +97,7 @@ export async function joinRoom({ code, name, color }) {
     if (!cur.players) cur.players = {};
     if (cur.players[myId]) return cur;
     if (Object.keys(cur.players).length >= 4) return cur;
-    cur.players[myId] = basePlayer(name, color);
+    cur.players[myId] = basePlayer(name, color, skin);
     return cur;
   });
   const data = result.snapshot.val();
@@ -124,6 +126,11 @@ export function pushRoom(data) {
 export function pushWorld(world) {
   if (!host || !db || !roomCode) return Promise.resolve();
   return api.set(api.ref(db, `rooms/${roomCode}/world`), world).catch(() => {});
+}
+
+export function pushBoss(boss) {
+  if (!host || !db || !roomCode) return Promise.resolve();
+  return api.set(api.ref(db, `rooms/${roomCode}/boss`), boss).catch(() => {});
 }
 
 export function signal(data) {

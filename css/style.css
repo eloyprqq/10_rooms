@@ -179,9 +179,12 @@ button { cursor: pointer; }
 
 #hp-wrap {
   position: absolute;
-  top: 96px;
-  left: 22px;
-  width: min(280px, 42vw);
+  left: 18px;
+  bottom: 28px;
+  width: min(220px, 36vw);
+  padding: 8px 10px 10px;
+  background: rgba(8, 9, 12, 0.78);
+  border: 1px solid rgba(231, 225, 212, 0.18);
 }
 
 .hp-label {
@@ -225,10 +228,15 @@ button { cursor: pointer; }
 }
 
 #room-label {
+  display: inline-block;
   font-family: "Black Han Sans", "Malgun Gothic", sans-serif;
-  font-size: 32px;
+  font-size: 28px;
   letter-spacing: 0.08em;
   text-shadow: 0 2px 0 #000;
+  padding: 0 16px 2px;
+  background: rgba(8, 9, 12, 0.72);
+  border: 1px solid rgba(231, 225, 212, 0.16);
+  border-radius: 999px;
 }
 
 #clock-readout {
@@ -292,7 +300,7 @@ button { cursor: pointer; }
 #toasts {
   position: absolute;
   left: 22px;
-  bottom: 150px;
+  bottom: 118px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -393,9 +401,9 @@ button { cursor: pointer; }
 
 #help-mini {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 10px;
+  left: 250px;
+  right: 16px;
+  bottom: 8px;
   text-align: center;
   color: rgba(231, 225, 212, 0.55);
   font-size: 12px;
@@ -477,6 +485,47 @@ h1 {
 .diff { min-width: 120px; text-align: left; }
 
 label.field { display: block; margin: 18px 0; color: var(--muted); font-size: 13px; letter-spacing: 0.08em; }
+
+.skin-field {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.skin-field .row { margin-top: 8px; }
+
+.skin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(231, 225, 212, 0.3);
+  background: transparent;
+  color: var(--paper);
+}
+
+.skin.on { border-color: var(--amber); color: var(--amber); }
+
+.swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+#lobby-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#lobby-list small {
+  margin-left: auto;
+  color: var(--muted);
+  letter-spacing: 0;
+}
 
 input[type="text"] {
   display: block;

@@ -1,9 +1,9 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=52";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=52";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=52";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=52";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=52";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, signal, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=52";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo } from "./map.js?v=53";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta } from "./sim.js?v=53";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=53";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=53";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor } from "./missions.js?v=53";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, signal, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=53";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -37,6 +37,18 @@ const PING = {
   follow: { label: "따라와", color: "#7ec8c8" },
 };
 
+const SKINS = [
+  { id: "crew", name: "작업복", body: "#d7c4a3", trim: "#8a7560", visor: "#d7f3ff", stripe: "" },
+  { id: "medic", name: "의무", body: "#e7e4dc", trim: "#9a2430", visor: "#f4fff8", stripe: "#9a2430" },
+  { id: "eng", name: "정비", body: "#3e4a38", trim: "#e0b15a", visor: "#d6ff9a", stripe: "#e0b15a" },
+  { id: "night", name: "야간", body: "#1c2433", trim: "#7ec8c8", visor: "#9ad7ff", stripe: "#7ec8c8" },
+  { id: "hazard", name: "위험", body: "#c46a22", trim: "#1a120c", visor: "#ffe08a", stripe: "#1a120c" },
+];
+
+function skinOf(id) {
+  return SKINS.find((s) => s.id === id) || SKINS[0];
+}
+
 const LOBBY = { x: 160, y: 150, w: 900, h: 440 };
 const SUPPLY_MS = 20000;
 
@@ -46,6 +58,7 @@ const state = {
   multi: false,
   paused: false,
   name: "탐색자",
+  skin: "crew",
   color: "#d7c4a3",
   applied: 1,
   synced: false,
@@ -53,7 +66,7 @@ const state = {
   supplyCd: {},
   cctvReadyAt: 0,
   cctvItem: null,
-  seen: { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0 },
+  seen: { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0, boss: 0, bossBuild: 0, bossShot: 0 },
   taskSig: null,
   roomData: null,
   lastPush: 0,
@@ -94,6 +107,15 @@ let timeAcc = 0;
 let viewW = 1280;
 let viewH = 720;
 let ghosts = new Map();
+let clockSkew = 0;
+let bossPushAt = 0;
+
+try {
+  state.skin = localStorage.getItem("tenrooms-skin") || "crew";
+} catch {
+  state.skin = "crew";
+}
+state.color = skinOf(state.skin).body;
 
 function toast(text) {
   const el = document.createElement("div");
@@ -688,9 +710,11 @@ function sendPing(kind) {
 function pushPresence() {
   if (!state.multi) return;
   const loc = locate(player.x, player.y);
+  const aim = aimPayload();
   pushSelf({
     name: state.name,
     color: state.color,
+    skin: state.skin,
     x: Math.round(player.x),
     y: Math.round(player.y),
     facing: player.facing,
@@ -705,6 +729,8 @@ function pushPresence() {
     pingAt: state.ping?.at || 0,
     pingX: state.ping ? Math.round(state.ping.x) : "",
     pingY: state.ping ? Math.round(state.ping.y) : "",
+    aim: aim.aim,
+    aimAt: aim.aimAt,
   });
 }
 
@@ -747,7 +773,8 @@ function resetRun(difficulty) {
   state.applied = 1;
   state.synced = false;
   state.boostUntil = 0;
-  state.seen = { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0 };
+  state.seen = { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0, boss: 0, bossBuild: 0, bossShot: 0 };
+  state.bossCatchSeen = false;
   state.gateStay = 0;
   state.lampOn = false;
   state.ping = null;
@@ -807,7 +834,10 @@ async function beginMatchLocal(world) {
   if (state.admin) toast("관리자 권한. 시각과 괴물 위치가 보인다.");
   if (state.multi && amHost() && !world) await replaceLoot(starterLoot());
   if (state.multi) syncGround(state.roomData?.loot);
-  if (state.multi && amHost()) await publish();
+  if (state.multi && amHost()) {
+    await publish();
+    publishBoss(true);
+  }
   armTimer();
 }
 
@@ -1280,11 +1310,16 @@ function onRoom(data) {
   if (data.phase === "playing" && state.phase === "lobby") {
     state.difficulty = data.difficulty || state.difficulty;
     beginMatchLocal(data.world);
+    if (!amHost()) applyBoss(data.boss);
     return;
   }
   if (data.phase === "playing" && state.phase === "play") {
     syncGround(data.loot);
-    if (!amHost()) catchUp(data.world);
+    if (!amHost()) {
+      catchUp(data.world);
+      noteBeat(data.world?.beat);
+      applyBoss(data.boss);
+    }
     if (amHost() && sim) {
       if (data.scatterAt && data.scatterAt !== state.seen.scatter) {
         state.seen.scatter = data.scatterAt;
@@ -1329,6 +1364,18 @@ function onRoom(data) {
         state.seen.adminPower = data.adminPowerAt;
         applyPowerStop(!!data.adminPowerOff);
       }
+      if (data.bossAt && data.bossAt !== state.seen.boss) {
+        state.seen.boss = data.bossAt;
+        startBoss();
+      }
+      if (data.bossBuildAt && data.bossBuildAt !== state.seen.bossBuild) {
+        state.seen.bossBuild = data.bossBuildAt;
+        hostAssemble();
+      }
+      if (data.bossShotAt && data.bossShotAt !== state.seen.bossShot) {
+        state.seen.bossShot = data.bossShotAt;
+        hostFire(data);
+      }
       if (data.taskAt && data.taskAt !== state.seen.task && data.taskRoom) {
         state.seen.task = data.taskAt;
         if (data.taskKind === "download") noteDownload(data.taskRoom);
@@ -1361,7 +1408,11 @@ function renderLobby(data) {
   $("lobby-code").textContent = currentCode();
   const players = data.players ? Object.values(data.players) : [];
   $("lobby-list").innerHTML = players
-    .map((p) => `<li style="color:${p.color || "#eee"}">${escapeHtml(p.name || "탐색자")}</li>`)
+    .map((p) => {
+      const skin = skinOf(p.skin);
+      const tint = p.color || skin.body;
+      return `<li style="color:${tint}"><i class="swatch" style="background:${tint}"></i>${escapeHtml(p.name || "탐색자")}<small>${escapeHtml(skin.name)}</small></li>`;
+    })
     .join("");
   const n = players.length;
   const start = $("lobby-start");
@@ -1509,7 +1560,7 @@ function tickCableRide(dt) {
   player.x = p.x;
   player.y = p.y;
   player.facing = Math.atan2(v.uy * ride.dir, v.ux * ride.dir);
-  tickCableHazards(performance.now());
+  tickCableHazards(syncClock());
   return true;
 }
 
@@ -1587,7 +1638,7 @@ function drawLidEye(x, y, r, open) {
 function drawCableRide() {
   if (!skyIsOpen()) return;
   const v = cableVec();
-  const now = performance.now();
+  const now = syncClock();
   for (let i = 1; i <= 12; i++) {
     const along = (v.len * i) / 13;
     const side = i % 2 ? 1 : -1;
@@ -1670,6 +1721,8 @@ function danger() {
 function updateHud(lamp) {
   if (state.phase !== "play") return;
   const hp = Math.max(0, Math.round(player.hp));
+  const suit = $("skin-readout");
+  if (suit) suit.textContent = skinOf(state.skin).name;
   $("hp-num").textContent = String(hp);
   $("hp-fill").style.width = `${hp}%`;
   $("hp-fill").classList.toggle("low", hp > 0 && hp <= 30);
@@ -1851,6 +1904,207 @@ function crossesGate(x, y) {
   return inside(here) !== inside(next);
 }
 
+function syncClock() {
+  return Date.now() + clockSkew;
+}
+
+function noteBeat(beat) {
+  if (!beat || amHost()) return;
+  clockSkew = Number(beat) - Date.now();
+}
+
+function bossPayload() {
+  const e = state.eye;
+  const ball = state.eyeBall;
+  return {
+    on: !!state.bossFight,
+    caught: !!e?.caught,
+    spawned: !!e?.spawned && !e?.caught,
+    ex: Math.round(e?.x || 0),
+    ey: Math.round(e?.y || 0),
+    scene: state.eyeScene ? Math.round(state.eyeScene.t * 1000) : 0,
+    sceneDur: state.eyeScene ? Math.round(state.eyeScene.dur * 1000) : 2200,
+    parts: (state.eyeParts || []).map((p) => (p.got ? "1" : "0")).join(""),
+    built: !!state.cannon?.assembled,
+    ammo: state.cannon?.ammo ?? 0,
+    angle: Math.round((state.cannon?.angle || 0) * 1000),
+    ball: ball ? {
+      x: Math.round(ball.x),
+      y: Math.round(ball.y),
+      vx: Math.round(ball.vx),
+      vy: Math.round(ball.vy),
+      life: Math.round(ball.life * 100) / 100,
+    } : null,
+    beat: Date.now(),
+  };
+}
+
+function publishBoss(force) {
+  if (!state.multi || !amHost()) return;
+  const now = Date.now();
+  if (!force && now - bossPushAt < 90) return;
+  bossPushAt = now;
+  pushBoss(bossPayload());
+}
+
+function applyBoss(boss) {
+  if (!boss) return;
+  noteBeat(boss.beat);
+  if (!boss.on && !boss.caught) {
+    if (state.bossFight || state.eye) {
+      state.bossFight = false;
+      state.eye = null;
+      state.eyeScene = null;
+      state.chaseBlocks = [];
+      state.eyeParts = [];
+      state.cannon = null;
+      state.eyeBall = null;
+      state.wallEyes = [];
+      paintAdminTools();
+    }
+    return;
+  }
+  if (boss.on && !state.bossFight && !boss.caught) {
+    state.bossFight = true;
+    state.eye = { x: boss.ex || 0, y: boss.ey || 0, caught: false, spawned: false };
+    state.eyeScene = null;
+    state.chaseBlocks = [];
+    state.eyeParts = [];
+    state.cannon = null;
+    state.eyeBall = null;
+    state.bossCatchSeen = false;
+    toast("도전로로 들어가라. 눈이 뒤에서 쫓아온다.");
+    paintAdminTools();
+  }
+  if (!state.eye) state.eye = { x: boss.ex || 0, y: boss.ey || 0, caught: false, spawned: false };
+  const e = state.eye;
+  if (boss.spawned && !(state.chaseBlocks || []).length) {
+    buildChaseCourse();
+    if (!e.spawned) toast("눈이 뒤에서 쫓아온다. 대포 부품을 모아라.");
+  }
+  e.spawned = !!boss.spawned && !boss.caught;
+  e.tx = boss.ex || 0;
+  e.ty = boss.ey || 0;
+  if (!e.spawned) {
+    e.x = e.tx;
+    e.y = e.ty;
+  }
+  if (boss.sceneDur && boss.scene < boss.sceneDur) {
+    if (!state.eyeScene) state.eyeScene = { t: boss.scene / 1000, dur: boss.sceneDur / 1000 };
+  } else if (state.eyeScene && boss.spawned) {
+    state.eyeScene.t = Math.max(state.eyeScene.t, state.eyeScene.dur);
+  }
+  if ((state.eyeParts || []).length && typeof boss.parts === "string") {
+    for (let i = 0; i < state.eyeParts.length; i++) {
+      const got = boss.parts[i] === "1";
+      const part = state.eyeParts[i];
+      if (got && !part.got) {
+        part.got = true;
+        const mine = Math.hypot(player.x - part.x, player.y - part.y) < 90;
+        if (mine) playPickup();
+        toast(mine ? `${part.name}을 집었다. ${partsHeld()}/3` : `${part.name}을 동료가 집었다. ${partsHeld()}/3`);
+      } else part.got = got;
+    }
+  }
+  const c = state.cannon;
+  if (c) {
+    if (boss.built && !c.assembled) toast("대포를 조립했다. 조준해서 쏴라.");
+    c.assembled = !!boss.built;
+    c.ammo = boss.ammo ?? c.ammo;
+    if (!(c.assembled && nearCannon())) c.angle = (boss.angle || 0) / 1000;
+  }
+  if (boss.ball) {
+    if (!state.eyeBall) toast("발사.");
+    state.eyeBall = {
+      x: boss.ball.x,
+      y: boss.ball.y,
+      vx: boss.ball.vx,
+      vy: boss.ball.vy,
+      life: boss.ball.life,
+    };
+  } else if (!boss.caught) state.eyeBall = null;
+  if (boss.caught && !state.bossCatchSeen) {
+    state.bossCatchSeen = true;
+    e.caught = true;
+    e.spawned = false;
+    state.bossFight = false;
+    state.eyeBall = null;
+    state.eyeSplit = { x: boss.ex || e.x, y: boss.ey || e.y, t: 0, dur: 1.55 };
+    toast("눈을 반으로 갈랐다.");
+    paintAdminTools();
+  }
+}
+
+function bossTargets() {
+  return bodies().filter((b) => {
+    if (!b.alive) return false;
+    const loc = locate(b.x, b.y);
+    return loc.id === "trial" || loc.id === "endless";
+  });
+}
+
+function chaseFocus() {
+  const e = state.eye;
+  const list = bossTargets();
+  if (!e || !list.length) return null;
+  let best = list[0];
+  let bestD = Infinity;
+  for (const b of list) {
+    const d = Math.hypot(b.x - e.x, b.y - e.y);
+    if (d < bestD) {
+      best = b;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function aimPayload() {
+  const c = state.cannon;
+  if (!c?.assembled || !nearCannon()) return { aim: "", aimAt: 0 };
+  const wx = mouse.x + cam.x;
+  const wy = mouse.y + cam.y;
+  return { aim: Math.round(Math.atan2(wy - c.y, wx - c.x) * 1000), aimAt: Date.now() };
+}
+
+function aimerAngle() {
+  const c = state.cannon;
+  if (!c?.assembled) return null;
+  let best = null;
+  const consider = (x, y, angle, at) => {
+    if (!Number.isFinite(angle) || Math.hypot(x - c.x, y - c.y) >= 110) return;
+    if (!best || at > best.at) best = { angle, at };
+  };
+  const mine = aimPayload();
+  if (mine.aim !== "") consider(player.x, player.y, Number(mine.aim) / 1000, mine.aimAt);
+  for (const o of others()) {
+    if (o.alive === false || o.aim === "" || o.aim == null) continue;
+    consider(o.x || 0, o.y || 0, Number(o.aim) / 1000, Number(o.aimAt) || 0);
+  }
+  return best ? best.angle : null;
+}
+
+function glideBoss(dt) {
+  const e = state.eye;
+  if (e?.spawned) {
+    const tx = e.tx ?? e.x;
+    const ty = e.ty ?? e.y;
+    const gap = Math.hypot(tx - e.x, ty - e.y);
+    if (gap > 240) {
+      e.x = tx;
+      e.y = ty;
+    } else {
+      const k = Math.min(1, dt * 12);
+      e.x += (tx - e.x) * k;
+      e.y += (ty - e.y) * k;
+    }
+  }
+  const ball = state.eyeBall;
+  if (!ball) return;
+  ball.x += ball.vx * dt;
+  ball.y += ball.vy * dt;
+}
+
 function startBoss() {
   if (!skyIsOpen()) return;
   if (state.eye?.caught) {
@@ -1859,6 +2113,11 @@ function startBoss() {
   }
   if (state.bossFight) {
     toast("이미 놓아 주었다.");
+    return;
+  }
+  if (state.multi && !amHost()) {
+    signal({ bossAt: Date.now() });
+    toast("눈을 놓아 달라고 알렸다.");
     return;
   }
   state.bossFight = true;
@@ -1875,8 +2134,10 @@ function startBoss() {
   state.eyeSplit = null;
   state.hazHitAt = 0;
   state.eye = { x: 0, y: 0, caught: false, spawned: false };
+  state.bossCatchSeen = false;
   toast("도전로로 들어가라. 눈이 뒤에서 쫓아온다.");
   paintAdminTools();
+  publishBoss(true);
 }
 
 function inChase() {
@@ -1885,7 +2146,9 @@ function inChase() {
 
 function eyeSceneHold() {
   const s = state.eyeScene;
-  return !!(s && s.t < s.dur);
+  if (!(s && s.t < s.dur)) return false;
+  const loc = locate(player.x, player.y);
+  return loc.id === "trial" || loc.id === "endless";
 }
 
 function cannonSpot() {
@@ -2016,29 +2279,35 @@ function spawnEyeBehind() {
   const e = state.eye;
   if (!e || e.spawned || e.caught) return;
   buildChaseCourse();
-  let x = player.x - 240;
-  let y = player.y;
+  const inside = bossTargets();
+  const lead = inside.slice().sort((a, b) => a.x - b.x)[0] || { x: player.x, y: player.y };
+  let x = lead.x - 240;
+  let y = lead.y;
   if (!isWalkable(x, y) || chaseBlocked(x, y)) {
     const hall = endlessRect();
-    x = player.x - 240;
     y = hall.y + hall.h / 2;
   }
   e.x = x;
   e.y = y;
   e.spawned = true;
   toast("눈이 뒤에서 쫓아온다. 대포 부품을 모아라.");
+  publishBoss(true);
 }
 
 function takeChasePart() {
   let got = false;
+  const who = bodies().filter((b) => b.alive);
   for (const p of state.eyeParts || []) {
     if (p.got) continue;
-    if (Math.hypot(player.x - p.x, player.y - p.y) > 70) continue;
+    const mine = who.some((b) => b.id === bodyId() && Math.hypot(b.x - p.x, b.y - p.y) <= 70);
+    const theirs = who.some((b) => b.id !== bodyId() && Math.hypot(b.x - p.x, b.y - p.y) <= 70);
+    if (!mine && !theirs) continue;
     p.got = true;
     got = true;
-    playPickup();
-    toast(`${p.name}을 집었다. ${partsHeld()}/3`);
+    if (mine) playPickup();
+    toast(mine ? `${p.name}을 집었다. ${partsHeld()}/3` : `${p.name}을 동료가 집었다. ${partsHeld()}/3`);
   }
+  if (got) publishBoss(true);
   return got;
 }
 
@@ -2050,8 +2319,10 @@ function catchEye() {
   e.spawned = false;
   state.bossFight = false;
   state.eyeBall = null;
+  state.bossCatchSeen = true;
   toast("눈을 반으로 갈랐다.");
   paintAdminTools();
+  publishBoss(true);
 }
 
 function tickEyeSplit(dt) {
@@ -2097,10 +2368,9 @@ function drawEyeSplit() {
   ctx.restore();
 }
 
-function fireCannon() {
+function launchCannon() {
   const c = state.cannon;
   if (!c?.assembled || state.eyeBall) return false;
-  if (!nearCannon()) return false;
   if (c.ammo <= 0) {
     toast("포탄이 없다.");
     return true;
@@ -2111,12 +2381,59 @@ function fireCannon() {
   const a = c.angle;
   state.eyeBall = { x: c.x + Math.cos(a) * 48, y: c.y + Math.sin(a) * 48, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, life: 1.4 };
   toast("발사.");
+  publishBoss(true);
   return true;
+}
+
+function fireCannon() {
+  const c = state.cannon;
+  if (!c?.assembled || state.eyeBall) return false;
+  if (!nearCannon()) return false;
+  if (c.ammo <= 0) {
+    toast("포탄이 없다.");
+    return true;
+  }
+  if (state.multi && !amHost()) {
+    const aim = aimPayload();
+    signal({ bossShotAt: Date.now(), bossAim: aim.aim, bossAimX: Math.round(player.x), bossAimY: Math.round(player.y) });
+    return true;
+  }
+  const aim = aimerAngle();
+  if (aim != null) c.angle = aim;
+  return launchCannon();
+}
+
+function hostAssemble() {
+  const c = state.cannon;
+  if (!c || c.assembled || !state.eye?.spawned) return;
+  if (partsHeld() < 3) return;
+  const near = nearCannon() || others().some((o) => o.alive !== false && Math.hypot((o.x || 0) - c.x, (o.y || 0) - c.y) < 110);
+  if (!near) return;
+  c.assembled = true;
+  c.ammo = 3;
+  toast("대포를 조립했다. 조준해서 쏴라.");
+  publishBoss(true);
+}
+
+function hostFire(data) {
+  const c = state.cannon;
+  if (!c?.assembled || state.eyeBall) return;
+  const ax = Number(data?.bossAimX);
+  const ay = Number(data?.bossAimY);
+  const sent = Number(data?.bossAim);
+  const near = Number.isFinite(ax) && Math.hypot(ax - c.x, ay - c.y) < 120;
+  if (near && Number.isFinite(sent)) c.angle = sent / 1000;
+  else {
+    const aim = aimerAngle();
+    if (aim == null) return;
+    c.angle = aim;
+  }
+  launchCannon();
 }
 
 function tryCannonUse() {
   if (!state.bossFight || state.eye?.caught || !state.eye?.spawned) return false;
-  takeChasePart();
+  if (!(state.multi && !amHost())) takeChasePart();
   const c = state.cannon;
   if (!c || !nearCannon()) return false;
   if (!c.assembled) {
@@ -2124,9 +2441,14 @@ function tryCannonUse() {
       toast(`부품이 더 필요하다. ${partsHeld()}/3`);
       return true;
     }
+    if (state.multi && !amHost()) {
+      signal({ bossBuildAt: Date.now() });
+      return true;
+    }
     c.assembled = true;
     c.ammo = 3;
     toast("대포를 조립했다. 조준해서 쏴라.");
+    publishBoss(true);
     return true;
   }
   return fireCannon();
@@ -2136,11 +2458,8 @@ function tickCannon(dt) {
   const c = state.cannon;
   if (!c) return;
   if (c.cool > 0) c.cool -= dt;
-  if (c.assembled && nearCannon()) {
-    const wx = mouse.x + cam.x;
-    const wy = mouse.y + cam.y;
-    c.angle = Math.atan2(wy - c.y, wx - c.x);
-  }
+  const aim = aimerAngle();
+  if (aim != null) c.angle = aim;
   const ball = state.eyeBall;
   const e = state.eye;
   if (!ball) return;
@@ -2159,38 +2478,56 @@ function tickCannon(dt) {
 }
 
 function tickEyeScene(dt) {
-  if (!state.bossFight || state.eye?.caught) return;
-  const loc = locate(player.x, player.y);
-  if (!state.eyeScene && (loc.id === "trial" || loc.id === "endless")) {
-    state.eyeScene = { t: 0, dur: 2.2 };
+  if (state.multi && !amHost()) {
+    if (state.eyeScene && state.eyeScene.t < state.eyeScene.dur) state.eyeScene.t += dt;
+    return;
   }
+  if (!state.bossFight || state.eye?.caught) return;
+  if (!state.eyeScene && bossTargets().length) state.eyeScene = { t: 0, dur: 2.2 };
   if (!state.eyeScene) return;
   const before = state.eyeScene.t;
   state.eyeScene.t += dt;
   if (before < state.eyeScene.dur && state.eyeScene.t >= state.eyeScene.dur) spawnEyeBehind();
+  publishBoss(false);
 }
 
 function tickEye(dt) {
-  if (eyeSceneHold()) return;
+  if (state.multi && !amHost()) {
+    if (!state.bossFight || !state.eye || state.eye.caught) return;
+    glideBoss(dt);
+    const c = state.cannon;
+    if (c?.assembled && nearCannon()) {
+      const wx = mouse.x + cam.x;
+      const wy = mouse.y + cam.y;
+      c.angle = Math.atan2(wy - c.y, wx - c.x);
+    }
+    tickEyeHit(syncClock());
+    return;
+  }
+  if (state.eyeScene && state.eyeScene.t < state.eyeScene.dur) return;
   if (!state.bossFight || !state.eye || state.eye.caught || !state.eye.spawned) return;
   takeChasePart();
   tickCannon(dt);
-  const aiming = !!(state.cannon?.assembled && nearCannon());
+  const aiming = aimerAngle() != null;
   const e = state.eye;
-  const dx = player.x - e.x;
-  const dy = player.y - e.y;
-  const dist = Math.hypot(dx, dy) || 1;
-  if (aiming) {
-    if (dist < 160) {
-      e.x -= (dx / dist) * (160 - dist);
-      e.y -= (dy / dist) * (160 - dist);
+  const focus = chaseFocus();
+  if (focus) {
+    const dx = focus.x - e.x;
+    const dy = focus.y - e.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (aiming) {
+      if (dist < 160) {
+        e.x -= (dx / dist) * (160 - dist);
+        e.y -= (dy / dist) * (160 - dist);
+      }
+    } else if (dist > 40) {
+      const step = 218 * dt;
+      e.x += (dx / dist) * step;
+      e.y += (dy / dist) * step;
     }
-  } else if (dist > 40) {
-    const step = 218 * dt;
-    e.x += (dx / dist) * step;
-    e.y += (dy / dist) * step;
   }
-  tickEyeHit(performance.now());
+  tickEyeHit(syncClock());
+  publishBoss(false);
 }
 
 function shoveForward() {
@@ -2292,7 +2629,7 @@ function tickEyeHit(now) {
 function drawEyeCombat() {
   drawEyeSplit();
   if (!state.bossFight || state.eye?.caught) return;
-  const now = performance.now();
+  const now = syncClock();
   const hall = endlessRect();
   ctx.save();
   ctx.globalAlpha = 0.35 + chaseFlicker(now) * 1.4;
@@ -2397,6 +2734,8 @@ function drawEyeCombat() {
 function drawEyeScene() {
   const s = state.eyeScene;
   if (!s) return;
+  const loc = locate(player.x, player.y);
+  if (loc.id !== "trial" && loc.id !== "endless") return;
   const fade = s.t < s.dur ? Math.min(1, s.t / 0.28) : Math.max(0, 1 - (s.t - s.dur) / 0.45);
   if (fade <= 0) return;
   ctx.save();
@@ -2542,12 +2881,13 @@ function drawShieldLights(now) {
   ctx.restore();
 }
 
-function drawGhost(x, y, facing, color, now) {
+function drawGhost(x, y, facing, color, now, skinId) {
+  const skin = skinOf(skinId);
   ctx.save();
   ctx.translate(x, y + Math.sin(now / 280) * 8);
   ctx.globalAlpha = 0.48;
   ctx.scale(1.7, 1.7);
-  ctx.fillStyle = color;
+  ctx.fillStyle = skin.body || color;
   ctx.beginPath();
   ctx.ellipse(0, -2, 13, 16, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -2555,36 +2895,64 @@ function drawGhost(x, y, facing, color, now) {
   ctx.moveTo(-9, 10);
   ctx.quadraticCurveTo(0, 30, 9, 10);
   ctx.fill();
-  ctx.fillStyle = "rgba(215, 243, 255, 0.75)";
+  ctx.fillStyle = skin.visor;
   ctx.beginPath();
   ctx.ellipse(Math.cos(facing) * 6, Math.sin(facing) * 6 - 2, 6, 4.2, facing, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-function drawActor(x, y, facing, color, alive) {
+function drawActor(x, y, facing, color, alive, skinId) {
+  const skin = skinOf(skinId);
+  const body = skin.body || color || "#d7c4a3";
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(1.7, 1.7);
   ctx.fillStyle = "rgba(0,0,0,0.45)";
   ctx.beginPath();
-  ctx.ellipse(0, 14, 12, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 14, 11, 4.5, 0, 0, Math.PI * 2);
   ctx.fill();
   if (!alive) {
     ctx.rotate(Math.PI / 2);
-    ctx.fillStyle = "#3a2a2a";
-    ctx.fillRect(-16, -7, 32, 14);
+    ctx.fillStyle = body;
+    ctx.fillRect(-16, -6, 32, 12);
+    ctx.fillStyle = skin.trim;
+    ctx.fillRect(-16, -2, 32, 3);
     ctx.restore();
     return;
   }
-  ctx.fillStyle = color;
+  ctx.fillStyle = skin.trim;
+  ctx.fillRect(-6, 1, 12, 13);
+  ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.ellipse(0, 2, 13, 17, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 3, 11, 14, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#d7f3ff";
+  if (skin.stripe) {
+    ctx.fillStyle = skin.stripe;
+    ctx.fillRect(-11, 2, 22, 3.5);
+    ctx.fillRect(-11, 7.5, 22, 2);
+  }
+  ctx.fillStyle = skin.trim;
   ctx.beginPath();
-  ctx.ellipse(Math.cos(facing) * 6, Math.sin(facing) * 6 - 1, 6, 4.2, facing, 0, Math.PI * 2);
+  ctx.arc(0, -6, 7.2, Math.PI, 0);
   ctx.fill();
+  ctx.fillStyle = skin.visor;
+  ctx.beginPath();
+  ctx.ellipse(Math.cos(facing) * 4.2, Math.sin(facing) * 4.2 - 6, 5, 2.5, facing, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTag(x, y, name) {
+  if (!name) return;
+  ctx.save();
+  ctx.font = '600 13px "IBM Plex Sans KR", sans-serif';
+  ctx.textAlign = "center";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#07080c";
+  ctx.strokeText(name, x, y - 42);
+  ctx.fillStyle = "#f4efe4";
+  ctx.fillText(name, x, y - 42);
   ctx.restore();
 }
 
@@ -2739,15 +3107,16 @@ function drawFacility(now, lamp) {
     if (o.alive === false) {
       const cx = o.corpseX === "" || o.corpseX == null ? o.x : o.corpseX;
       const cy = o.corpseY === "" || o.corpseY == null ? o.y : o.corpseY;
-      drawActor(cx, cy, 0, o.color || "#88a", false);
-    } else drawActor(o.x, o.y, o.facing || 0, o.color || "#88a", true);
+      drawActor(cx, cy, 0, o.color || "#88a", false, o.skin);
+    } else drawActor(o.x, o.y, o.facing || 0, o.color || "#88a", true, o.skin);
   }
   ctx.restore();
   drawDark(viewW, viewH, lamp, now);
-  if (isGhost()) drawGhost(player.x - cam.x, player.y - cam.y, player.facing, state.color, now);
-  else drawActor(player.x - cam.x, player.y - cam.y, player.facing, state.color, player.alive);
+  if (isGhost()) drawGhost(player.x - cam.x, player.y - cam.y, player.facing, state.color, now, state.skin);
+  else drawActor(player.x - cam.x, player.y - cam.y, player.facing, state.color, player.alive, state.skin);
   for (const o of others()) {
-    if (o.alive === false) drawGhost(o.x - cam.x, o.y - cam.y, o.facing || 0, o.color || "#88a", now);
+    if (o.alive === false) drawGhost(o.x - cam.x, o.y - cam.y, o.facing || 0, o.color || "#88a", now, o.skin);
+    else drawTag(o.x - cam.x, o.y - cam.y, o.name || "동료");
   }
   drawShieldLights(now);
   drawPings();
@@ -2869,8 +3238,12 @@ function drawLobbyScene() {
   ctx.fillText("대기실", LOBBY.x + LOBBY.w / 2, LOBBY.y + 70);
   ctx.font = "14px sans-serif";
   ctx.fillText("방장이 시작하면 시설로 간다 · 최대 4명", LOBBY.x + LOBBY.w / 2, LOBBY.y + LOBBY.h - 36);
-  for (const o of others()) drawActor(o.x, o.y, o.facing || 0, o.color || "#88a", true);
-  drawActor(player.x, player.y, player.facing, state.color, true);
+  for (const o of others()) {
+    drawActor(o.x, o.y, o.facing || 0, o.color || "#88a", true, o.skin);
+    drawTag(o.x, o.y, o.name || "동료");
+  }
+  drawActor(player.x, player.y, player.facing, state.color, true, state.skin);
+  drawTag(player.x, player.y, state.name);
   ctx.restore();
 }
 
@@ -3090,9 +3463,7 @@ function bind() {
   onClick("btn-create", async () => {
     $("multi-error").textContent = "";
     try {
-      state.color = colorOf(selfId() || state.name);
-      const code = await createRoom({ name: state.name, color: colorOf(state.name + "host"), difficulty: state.difficulty });
-      state.color = colorOf(selfId());
+      const code = await createRoom({ name: state.name, color: state.color, skin: state.skin, difficulty: state.difficulty });
       state.multi = true;
       watchRoom(onRoom);
       enterLobby();
@@ -3104,14 +3475,14 @@ function bind() {
   onClick("btn-join", async () => {
     $("multi-error").textContent = "";
     try {
-      const data = await joinRoom({ code: $("room-code").value, name: state.name, color: "#d7c4a3" });
-      state.color = colorOf(selfId());
-      pushSelf({ color: state.color, name: state.name });
+      const data = await joinRoom({ code: $("room-code").value, name: state.name, color: state.color, skin: state.skin });
+      pushSelf({ color: state.color, skin: state.skin, name: state.name });
       state.multi = true;
       state.difficulty = data.difficulty || state.difficulty;
       watchRoom(onRoom);
       if (data.phase === "playing") {
-        beginMatchLocal(data.world);
+        await beginMatchLocal(data.world);
+        if (!amHost()) applyBoss(data.boss);
       } else enterLobby();
     } catch (err) {
       $("multi-error").textContent = err.message || "참여하지 못했습니다.";
@@ -3139,6 +3510,7 @@ function bind() {
     setMuted(!isMuted());
     $("mute-btn").textContent = isMuted() ? "음소거" : "소리";
   });
+  paintSkins();
   try {
     initMinigames({ onPower: fixPower, onReactor: fixReactor, onGate: finishGate });
     initMissions({ onDone: finishTask, onDownload: noteDownload, onSignal: clearSediment });
@@ -3184,11 +3556,34 @@ function bind() {
   });
 }
 
-function colorOf(seed) {
-  const palette = ["#d7c4a3", "#7fbfa0", "#d08978", "#7ea2d8", "#d2b15a", "#c49ad0"];
-  let h = 0;
-  for (const ch of String(seed || "x")) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
-  return palette[h % palette.length];
+function applySkin(id) {
+  const skin = skinOf(id);
+  state.skin = skin.id;
+  state.color = skin.body;
+  try { localStorage.setItem("tenrooms-skin", skin.id); } catch { /* private mode */ }
+  paintSkins();
+  if (state.multi) pushPresence();
+}
+
+function paintSkins() {
+  const box = $("skins");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const skin of SKINS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "skin" + (skin.id === state.skin ? " on" : "");
+    const sw = document.createElement("i");
+    sw.className = "swatch";
+    sw.style.background = skin.body;
+    sw.style.boxShadow = `inset 0 0 0 3px ${skin.trim}`;
+    b.appendChild(sw);
+    b.appendChild(document.createTextNode(skin.name));
+    b.addEventListener("click", () => applySkin(skin.id));
+    box.appendChild(b);
+  }
+  const read = $("skin-readout");
+  if (read) read.textContent = skinOf(state.skin).name;
 }
 
 function enterLobby() {

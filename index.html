@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=19" />
+  <link rel="stylesheet" href="css/style.css?v=20" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -31,7 +31,7 @@
       <button id="admin-power" type="button">전기 off</button>
     </div>
     <div id="hp-wrap">
-      <div class="hp-label"><span>체력</span><b id="hp-num">100</b></div>
+      <div class="hp-label"><span id="skin-readout">작업복</span><b id="hp-num">100</b></div>
       <div class="hp-track"><div id="hp-fill"></div></div>
     </div>
     <div id="status-col">
@@ -63,6 +63,9 @@
       <label class="field">이름
         <input id="player-name" type="text" maxlength="12" value="탐색자" />
       </label>
+      <div class="skin-field">스킨
+        <div class="row" id="skins"></div>
+      </div>
       <div class="row">
         <button id="btn-single" class="solid" type="button">싱글플레이</button>
         <button id="btn-multi" class="choice" type="button">멀티플레이</button>
@@ -265,6 +268,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/game.js?v=52"></script>
+  <script type="module" src="js/game.js?v=53"></script>
 </body>
 </html>
