@@ -7,7 +7,7 @@ import {
   neighborCorridors,
   nearestCorridor,
   roomById,
-} from "./map.js?v=54";
+} from "./map.js?v=55";
 
 function shuffle(list, rng) {
   const arr = [...list];
@@ -265,7 +265,7 @@ export function advance(state, delta, bodies, rng = Math.random, now = Date.now(
       for (const monster of state.monsters) {
         const caught = [];
         for (const body of bodies) {
-          if (!body.alive) {
+          if (!body.alive || body.impostor) {
             monster.exposure[body.id] = 0;
             continue;
           }

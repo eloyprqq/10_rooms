@@ -1,4 +1,4 @@
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=54";
+import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=55";
 
 export { isFirebaseConfigured };
 
@@ -133,9 +133,34 @@ export function pushBoss(boss) {
   return api.set(api.ref(db, `rooms/${roomCode}/boss`), boss).catch(() => {});
 }
 
+export function pushCrew(data) {
+  if (!host || !db || !roomCode) return Promise.resolve();
+  return api.set(api.ref(db, `rooms/${roomCode}/crew`), data).catch(() => {});
+}
+
+export function pushRole(id, role) {
+  if (!db || !roomCode || !id) return;
+  api.update(api.ref(db, `rooms/${roomCode}/players/${id}`), { role }).catch(() => {});
+}
+
+export function markKilled(id, ejected) {
+  if (!db || !roomCode || !id) return;
+  api.update(api.ref(db, `rooms/${roomCode}/players/${id}`), { killedAt: Date.now(), ejected: !!ejected }).catch(() => {});
+}
+
 export function signal(data) {
   if (!db || !roomCode) return;
   api.update(api.ref(db, `rooms/${roomCode}`), data).catch(() => {});
+}
+
+export function castBallot(voterId, value) {
+  if (!db || !roomCode || !voterId) return;
+  api.update(api.ref(db, `rooms/${roomCode}/ballots`), { [voterId]: value }).catch(() => {});
+}
+
+export function clearBallots() {
+  if (!host || !db || !roomCode) return;
+  api.set(api.ref(db, `rooms/${roomCode}/ballots`), null).catch(() => {});
 }
 
 export function sendRevive(targetId, x, y) {

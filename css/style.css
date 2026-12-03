@@ -216,6 +216,13 @@ button:focus-visible, input:focus-visible {
   opacity: 0.7;
 }
 
+#role-line {
+  margin: -2px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+}
+
 .hp-track {
   height: 14px;
   border: 1px solid rgba(231, 225, 212, 0.45);
@@ -560,6 +567,23 @@ label.field { display: block; margin: 18px 0; color: var(--muted); font-size: 13
   border-radius: 50%;
   display: inline-block;
   flex: none;
+}
+
+#vote-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+#vote-list button {
+  min-width: 120px;
+  text-align: left;
+}
+
+#vote-list button.cast {
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
 #lobby-list li {
