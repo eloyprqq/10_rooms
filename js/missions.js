@@ -248,6 +248,17 @@ function run(action, roomId) {
   if (action.kind === "lab") return waitBar(body, msg, succeed, action.task, 5000, "샘플이 반응하는 중이다.");
   if (action.kind === "record") return waitBar(body, msg, succeed, action.task, 800, "기록을 가방에 넣는다.");
   if (action.kind === "gym") return gymSet(body, msg, mine);
+  if (action.kind === "supply") return supplyCrate(roomId, body, msg);
+}
+
+function supplyCrate(roomId, body, msg) {
+  msg.textContent = "20초마다 한 번 받는다.";
+  const go = button("받기");
+  go.addEventListener("click", () => {
+    onGrant(`supply:${roomId}`);
+    closeMission();
+  });
+  body.appendChild(go);
 }
 
 export function openSediment() {
@@ -939,6 +950,9 @@ function sampleActions(roomId, progress) {
   if (roomId === "s2-supply2" && absent("s2-pass")) actions.push({ kind: "pass", label: "비밀번호 입력" });
   if (roomId === "s2-supply3" && absent("s2-lab")) actions.push({ kind: "lab", label: "샘플 실험", task: "s2-lab" });
   if (roomId === "s2-gym" && absent("s2-gym")) actions.push({ kind: "gym", label: "운동하기" });
+  if (roomId === "s2-supply1" || roomId === "s2-supply2" || roomId === "s2-supply3") {
+    actions.push({ kind: "supply", label: "보급 받기" });
+  }
   return actions;
 }
 

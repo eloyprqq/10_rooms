@@ -1221,7 +1221,6 @@ const sampleCorridors = [
   linkV("s2-v-exec-gym", "s2-execute", "s2-gym"),
   linkH("s2-h-gym-s3", "s2-gym", "s2-supply3"),
   linkV("s2-v-gym-pier", "s2-gym", "s2-pier"),
-  rideDiag("s2-cable", "s2-reactor", "s2-prep"),
   rideDiag("s2-echo", "s2-pier", "s2-elec"),
 ];
 for (const c of sampleCorridors) c.world = 3;

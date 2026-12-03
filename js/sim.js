@@ -7,7 +7,7 @@ import {
   neighborCorridors,
   nearestCorridor,
   roomById,
-} from "./map.js?v=62";
+} from "./map.js?v=63";
 
 function shuffle(list, rng) {
   const arr = [...list];

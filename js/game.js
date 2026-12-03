@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=62";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=62";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=62";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=62";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=62";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=62";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=62";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=63";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=63";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=63";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=63";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=63";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=63";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=63";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -329,6 +329,18 @@ function removeItem(item) {
 function rollSupply() {
   const pool = ["bread", "bread", "stim", "flashlight", "cctv", "cross", "clock", "bandage"];
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function claimSupply(roomId) {
+  const ready = state.supplyCd[roomId] || 0;
+  if (performance.now() < ready) {
+    toast(`보급까지 ${Math.ceil((ready - performance.now()) / 1000)}초`);
+    return;
+  }
+  if (give(rollSupply())) {
+    state.supplyCd[roomId] = performance.now() + SUPPLY_MS;
+    toast("보급품을 받았다.");
+  }
 }
 
 function hurt(amount, source) {
@@ -693,7 +705,7 @@ function prepareSample() {
   state.hiding = null;
   state.speedBuff = 1;
   state.gymDone = [];
-  const spawn = roomCenter("s2-prep");
+  const spawn = roomCenter("s2-cafe");
   player.x = spawn.x;
   player.y = spawn.y + 40;
   cam.x = player.x - viewW / 2;
@@ -738,14 +750,41 @@ function stepSight(m, tx, ty, dist) {
   m.facing = Math.atan2(dy, dx);
 }
 
+function hiddenSpots() {
+  const spots = [];
+  if (player.alive && state.hiding) spots.push({ x: player.x, y: player.y });
+  for (const o of others()) {
+    if (o.alive !== false && o.hide) spots.push({ x: Number(o.x) || 0, y: Number(o.y) || 0 });
+  }
+  return spots;
+}
+
+function retreatSpot(fromX, fromY, salt) {
+  const homes = ["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"];
+  const ranked = homes
+    .map((id) => {
+      const spot = roomCenter(id);
+      return { x: spot.x, y: spot.y, d: Math.hypot(spot.x - fromX, spot.y - fromY) };
+    })
+    .filter((spot) => spot.d > 1000)
+    .sort((a, b) => b.d - a.d);
+  return ranked[salt % Math.min(3, ranked.length)] || ranked[0] || roomCenter("s2-reactor");
+}
+
 function tickSights(dt) {
   if (!sampleRules() || state.paused || state.phase !== "play" || state.meeting) return;
   if (state.multi && !amHost()) return;
   const speed = footSpeed();
   const people = [];
+  const spots = hiddenSpots();
   if (player.alive && !state.hiding) people.push({ id: bodyId(), x: player.x, y: player.y });
-  for (const o of others()) if (o.alive !== false) people.push({ id: o.id, x: o.x, y: o.y });
-  for (const m of state.sights || []) {
+  for (const o of others()) if (o.alive !== false && !o.hide) people.push({ id: o.id, x: o.x, y: o.y });
+  (state.sights || []).forEach((m, index) => {
+    if ((m.tired || 0) > 0) {
+      m.tired = Math.max(0, m.tired - dt);
+      m.sprint = 0;
+      return;
+    }
     let target = null;
     let best = SIGHT_MONSTER;
     for (const p of people) {
@@ -757,20 +796,46 @@ function tickSights(dt) {
       }
     }
     if (target) {
-      stepSight(m, target.x, target.y, (best <= SIGHT_BASE * 0.5 ? speed : speed * 0.5) * dt);
-      if (best < 34 && performance.now() > (m.bite || 0)) {
+      m.shoo = false;
+      const sprinting = best <= SIGHT_BASE * 0.5;
+      if (sprinting) {
+        m.sprint = (m.sprint || 0) + dt;
+        if (m.sprint >= 2) {
+          m.tired = 2;
+          m.sprint = 0;
+        } else stepSight(m, target.x, target.y, speed * dt);
+      } else {
+        m.sprint = 0;
+        stepSight(m, target.x, target.y, speed * 0.5 * dt);
+      }
+      if (best < 34 && performance.now() > (m.bite || 0) && (m.tired || 0) <= 0) {
         m.bite = performance.now() + 1500;
         if (target.id === bodyId()) hurt(99, "monster");
         else if (state.multi) pushRoom({ sightHitAt: Date.now(), sightHitId: target.id });
       }
-    } else {
-      if (!m.goal || Math.hypot(m.goal.x - m.x, m.goal.y - m.y) < 28) {
-        const homes = ["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"];
-        m.goal = roomCenter(homes[Math.floor(Math.random() * homes.length)]);
-      }
-      stepSight(m, m.goal.x, m.goal.y, speed * 0.35 * dt);
+      return;
     }
-  }
+    const nearHide = spots.find((spot) => Math.hypot(spot.x - m.x, spot.y - m.y) < 720);
+    if (nearHide && !m.shoo) {
+      const away = retreatSpot(nearHide.x, nearHide.y, index);
+      m.goal = { x: away.x, y: away.y };
+      m.shoo = true;
+    }
+    if (m.shoo && m.goal) {
+      stepSight(m, m.goal.x, m.goal.y, speed * dt);
+      if (!m.goal || Math.hypot(m.goal.x - m.x, m.goal.y - m.y) < 36) {
+        m.shoo = false;
+        m.goal = null;
+      }
+      return;
+    }
+    m.shoo = false;
+    if (!m.goal || Math.hypot(m.goal.x - m.x, m.goal.y - m.y) < 28) {
+      const homes = ["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"];
+      m.goal = roomCenter(homes[Math.floor(Math.random() * homes.length)]);
+    }
+    stepSight(m, m.goal.x, m.goal.y, speed * 0.35 * dt);
+  });
 }
 
 function tickSampleRide(dt) {
@@ -1542,6 +1607,7 @@ function pushPresence() {
     pingY: state.ping ? Math.round(state.ping.y) : "",
     aim: aim.aim,
     aimAt: aim.aimAt,
+    hide: state.hiding || "",
   });
 }
 
@@ -4106,7 +4172,7 @@ function drawFacility(now, lamp) {
       ctx.save();
       ctx.translate(m.x, m.y);
       ctx.rotate(m.facing || 0);
-      ctx.fillStyle = "#f4efe4";
+      ctx.fillStyle = m.tired ? "#8d8680" : "#f4efe4";
       ctx.beginPath();
       ctx.arc(0, 0, 16, 0, Math.PI * 2);
       ctx.fill();
@@ -4354,7 +4420,7 @@ function loop(now) {
     if (sampleRules() && state.multi && amHost() && state.phase === "play" && now - (state.sightPush || 0) > 150) {
       state.sightPush = now;
       pushRoom({
-        sights: (state.sights || []).map((m) => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), facing: m.facing || 0 })),
+        sights: (state.sights || []).map((m) => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), facing: m.facing || 0, tired: (m.tired || 0) > 0 })),
       });
     }
     if (crewRules() && state.multi && amHost() && state.phase === "play" && now - state.crewPush > 150) {
@@ -4592,6 +4658,7 @@ function bind() {
       onSignal: clearSediment,
       onGrant: (kind) => {
         if (kind === "rage-fail") hurt(50, "stim");
+        if (String(kind).startsWith("supply:")) claimSupply(kind.slice(7));
         if (kind === "gym") {
           state.speedBuff = 1.3;
           toast("다리가 영구히 가벼워졌다.");
