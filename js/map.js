@@ -1190,7 +1190,7 @@ function hallAt(id, leftId, rightId) {
   return { id, a: leftId, b: rightId, x, y, w, h: Math.min(72, w - 8), kind: "rect", world: 3, axis: "h" };
 }
 
-function rideDiag(id, aId, bId) {
+function rideDiag(id, aId, bId, fromId) {
   const a = byId[aId];
   const b = byId[bId];
   const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
@@ -1211,6 +1211,7 @@ function rideDiag(id, aId, bId) {
     kind: "diag",
     world: 3,
     ride: true,
+    from: fromId || "",
   };
 }
 
@@ -1218,6 +1219,7 @@ const sampleCorridors = [
   linkV("s2-v-reactor-cafe", "s2-reactor", "s2-cafe"),
   linkH("s2-h-arm-cafe", "s2-armory", "s2-cafe"),
   linkV("s2-v-arm-prep", "s2-armory", "s2-prep"),
+  rideDiag("s2-arm-ride", "s2-armory", "s2-prep", "s2-armory"),
   linkH("s2-h-dock-prep", "s2-dock", "s2-prep"),
   linkV("s2-v-dock-s1", "s2-dock", "s2-supply1"),
   linkV("s2-v-prep-s2", "s2-prep", "s2-supply2"),
@@ -1245,13 +1247,24 @@ const SAMPLE_WARDS = SAMPLE.filter((room) => SAMPLE_LEFT.has(room.id)).map((room
 
 let sampleOpen = false;
 let sampleCache = null;
+let activeWards = [];
 
 export function sampleIsOpen() {
   return sampleOpen;
 }
 
 export function sampleWardrobes() {
-  return SAMPLE_WARDS;
+  return activeWards;
+}
+
+export function rollSampleWardrobes(rng = Math.random) {
+  activeWards = SAMPLE_WARDS.filter(() => rng() < 0.7);
+  return activeWards.map((ward) => ward.id);
+}
+
+export function setSampleWardrobes(ids) {
+  const want = new Set(ids || []);
+  activeWards = SAMPLE_WARDS.filter((ward) => want.has(ward.id));
 }
 
 export function sampleLeft(id) {
@@ -1275,6 +1288,7 @@ export function openSample() {
 }
 
 export function resetSample() {
+  activeWards = [];
   if (!sampleOpen) return;
   for (const c of sampleCorridors) {
     const i = CORRIDORS.indexOf(c);

@@ -7,7 +7,7 @@ import {
   neighborCorridors,
   nearestCorridor,
   roomById,
-} from "./map.js?v=67";
+} from "./map.js?v=68";
 
 function shuffle(list, rng) {
   const arr = [...list];
@@ -242,7 +242,7 @@ export function advance(state, delta, bodies, rng = Math.random, now = Date.now(
   for (let t = state.time + 1; t <= next; t++) {
     const hits = [];
     if (state.powerStopped) state.power = false;
-    else if (t % 17 === 0 && !(state.powerHoldUntil && t <= state.powerHoldUntil)) state.power = false;
+    else if (t % 50 === 0 || (t % 17 === 0 && !(state.powerHoldUntil && t <= state.powerHoldUntil))) state.power = false;
     if (state.sediment && t >= state.sediment.until) state.sediment = null;
     if (t % 50 === 0 && state.worldOpen && !state.sediment) state.sediment = { start: t, until: t + 10 };
     if (t % 13 === 0 && !state.reactor && !state.meltdown && !state.reactorHalted) {
@@ -279,7 +279,7 @@ export function advance(state, delta, bodies, rng = Math.random, now = Date.now(
         }
         if (caught.length) {
           for (const body of caught) {
-            hits.push({ playerId: body.id, monsterId: monster.id, amount: 99, t });
+            hits.push({ playerId: body.id, monsterId: monster.id, amount: 75, t });
           }
           flee(monster, rng, state.monsters);
         }

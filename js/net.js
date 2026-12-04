@@ -1,4 +1,4 @@
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=67";
+import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js?v=68";
 
 export { isFirebaseConfigured };
 
@@ -61,15 +61,46 @@ export function currentCode() {
   return roomCode;
 }
 
-export async function createRoom({ name, color, difficulty, skin, rules }) {
+export function adoptHost(next) {
+  host = !!next;
+}
+
+export async function claimRematch() {
+  await ensure();
+  if (!roomCode || !myId) throw new Error("방이 없다.");
+  const roomRef = api.ref(db, `rooms/${roomCode}`);
+  const result = await api.runTransaction(roomRef, (cur) => {
+    if (!cur) return cur;
+    if (cur.phase === "lobby") return cur;
+    cur.phase = "lobby";
+    cur.hostId = myId;
+    cur.world = null;
+    cur.boss = null;
+    cur.crew = null;
+    cur.sights = null;
+    cur.ballots = null;
+    cur.countdownEnd = 0;
+    return cur;
+  });
+  const data = result.snapshot.val();
+  host = data?.hostId === myId;
+  return data;
+}
+
+export async function createRoom({ name, color, difficulty, skin, rules, code, punch }) {
   await ensure();
   myId = playerId();
   host = true;
-  roomCode = makeCode();
-  await api.set(api.ref(db, `rooms/${roomCode}`), {
+  const wanted = String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+  roomCode = wanted || makeCode();
+  const roomRef = api.ref(db, `rooms/${roomCode}`);
+  const prev = await api.get(roomRef);
+  if (prev.exists() && Object.keys(prev.val()?.players || {}).length) throw new Error("이미 쓰는 코드입니다.");
+  await api.set(roomRef, {
     hostId: myId,
     phase: "lobby",
     difficulty,
+    punch: punch !== false,
     rules: rules === "classic" ? "classic" : rules === "sample" ? "sample" : "crew",
     countdownEnd: 0,
     scatterAt: 0,

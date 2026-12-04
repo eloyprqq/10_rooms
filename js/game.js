@@ -1,10 +1,10 @@
-import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft } from "./map.js?v=67";
-import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=67";
-import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=67";
-import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=67";
-import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=67";
-import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode } from "./net.js?v=67";
-import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=67";
+import { ROOMS, roomById, roomCenter, anchorOf, getFloorCanvas, drawSchematic, drawMinimap, isWalkable, locate, WORLD, openAnnex, resetAnnex, annexIsOpen, annexLayer, leverSpot, whichWorld, corridorById, openSky, resetSky, skyIsOpen, skyLayer, endlessRect, paintSkyLive, cableLine, diagInfo, openSample, resetSample, sampleLayer, sampleWardrobes, sampleLeft, rollSampleWardrobes, setSampleWardrobes } from "./map.js?v=68";
+import { createMatch, advance, scatterMonsters, spawnAnnexMonsters, applyMonsterView, rollDelta, applySampleMonsters } from "./sim.js?v=68";
+import { unlockAudio, setMuted, isMuted, setMood, playHurt, playPickup, playBlackout, updateAudio } from "./audio.js?v=68";
+import { initMinigames, openWires, openCard, closeMinigames, minigameOpen } from "./minigames.js?v=68";
+import { TASKS, ANNEX_TASKS, DATA_ROOMS, ANNEX_DATA, SAMPLE_TASKS, SAMPLE_ROOM_TASKS, initMissions, openRoomTasks, openSediment, closeMission, missionOpen, actionsFor, showNote } from "./missions.js?v=68";
+import { isFirebaseConfigured, createRoom, joinRoom, watchRoom, pushSelf, pushRoom, pushWorld, pushBoss, pushCrew, pushRole, markKilled, signal, castBallot, clearBallots, sendRevive, replaceLoot, placeLoot, patchLoot, removeLoot, claimLoot, leaveRoom, amHost, selfId, currentCode, claimRematch, adoptHost } from "./net.js?v=68";
+import { KILL_COOL_FAIL, KILL_COOL_OK, KILL_RANGE, chooseVote, createRoster, noteSabotage, noteSuspicion, placeRoster, tickRoster } from "./crew.js?v=68";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -72,7 +72,7 @@ const state = {
   supplyCd: {},
   cctvReadyAt: 0,
   cctvItem: null,
-  seen: { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0, boss: 0, bossBuild: 0, bossShot: 0, killed: 0, sab: 0, vote: 0, voteCall: 0 },
+  seen: { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0, boss: 0, bossBuild: 0, bossShot: 0, killed: 0, sab: 0, vote: 0, voteCall: 0, fist: 0, bandage: 0 },
   voteReadyAt: 0,
   taskSig: null,
   roomData: null,
@@ -362,6 +362,7 @@ function hurt(amount, source) {
   if (cross && source !== "meltdown") {
     removeItem(cross);
     player.hp = 35;
+    shatterCross(player.x, player.y);
     toast("십자가가 부서졌다. 괴물들이 흩어졌다.");
     doScatter();
     pushPresence();
@@ -579,7 +580,7 @@ function consume(snap) {
   for (const id of Object.keys(state.localExp)) {
     if (!seen.has(Number(id)) && !seen.has(id)) state.localExp[id] = 0;
   }
-  if (snap.t % 17 === 0 && snap.power === false && state.seen.blackout !== snap.t) {
+  if ((snap.t % 17 === 0 || snap.t % 50 === 0) && snap.power === false && state.seen.blackout !== snap.t) {
     state.seen.blackout = snap.t;
     toast("정전이다.");
     playBlackout();
@@ -665,7 +666,11 @@ const SIGHT_LOCK = 190;
 const SIGHT_MONSTER = SIGHT_BASE - 86 * 4;
 
 function footSpeed() {
-  return 230 * (state.speedBuff || 1);
+  let speed = 230 * (state.speedBuff || 1);
+  const now = performance.now();
+  if (now < (state.dashUntil || 0)) speed *= 1.7;
+  if (now < (state.dismountUntil || 0)) speed *= 1.2;
+  return speed;
 }
 
 function inSampleLeft(x, y) {
@@ -690,9 +695,11 @@ function prepareSample() {
   openSample();
   const vision = applySampleMonsters(sim);
   const homes = ["s2-reactor", "s2-armory", "s2-dock", "s2-supply2", "s2-cafe", "s2-supply1", "s2-prep"];
+  const locked = new Set(["s2-supply1", "s2-supply2", "s2-dock", "s2-prep"]);
   state.sights = [];
   for (let i = 0; i < vision; i++) {
-    const spot = roomCenter(homes[i % homes.length]);
+    const home = homes[i % homes.length];
+    const spot = roomCenter(home);
     state.sights.push({
       id: `sight-${i + 1}`,
       x: spot.x + (i - 1) * 30,
@@ -700,8 +707,10 @@ function prepareSample() {
       facing: 0,
       goal: null,
       bite: 0,
+      roam: !locked.has(home),
     });
   }
+  const wardIds = rollSampleWardrobes();
   state.hiding = null;
   state.speedBuff = 1;
   state.gymDone = [];
@@ -710,7 +719,8 @@ function prepareSample() {
     const box = roomCenter("s2-supply1");
     ground.push({ ...makeItem("flashlight"), x: box.x + 40, y: box.y });
   }
-  toast("사라진 샘플. 시각 괴물은 왼쪽 구역을 벗어나지 않는다.");
+  if (state.multi && amHost()) pushRoom({ wards: wardIds });
+  toast("사라진 샘플. 보급소·도킹·선착의 시각 괴물만 왼쪽에 남는다.");
 }
 
 function placeSamplePlayer() {
@@ -730,15 +740,31 @@ function visionLocked() {
   for (const o of others()) if (o.alive !== false && !o.hide) people.push(o);
   for (const m of state.sights) {
     for (const p of people) {
-      if (!inSampleLeft(p.x, p.y)) continue;
+      if (!sightSees(m, p.x, p.y)) continue;
       if (Math.hypot(p.x - m.x, p.y - m.y) <= SIGHT_MONSTER) return true;
     }
   }
   return false;
 }
 
-function sightWalk(x, y) {
-  return isWalkable(x, y) && inSampleLeft(x, y);
+function inSightEast(x, y) {
+  const east = new Set(["s2-dark", "s2-execute", "s2-gym"]);
+  const loc = locate(x, y);
+  if (loc.kind === "room") return east.has(loc.id);
+  if (loc.kind !== "corridor") return false;
+  const c = corridorById(loc.id);
+  if (!c || c.ride) return false;
+  const ok = (id) => east.has(id) || sampleLeft(id);
+  return ok(c.a) && ok(c.b) && (east.has(c.a) || east.has(c.b));
+}
+
+function sightSees(m, x, y) {
+  if (inSampleLeft(x, y)) return true;
+  return !!(m?.roam && inSightEast(x, y));
+}
+
+function sightWalk(x, y, m) {
+  return isWalkable(x, y) && sightSees(m, x, y);
 }
 
 function stepSight(m, tx, ty, dist) {
@@ -750,8 +776,8 @@ function stepSight(m, tx, ty, dist) {
   const ny = m.y + (dy / len) * step;
   const ox = m.x;
   const oy = m.y;
-  if (sightWalk(nx, m.y)) m.x = nx;
-  if (sightWalk(m.x, ny)) m.y = ny;
+  if (sightWalk(nx, m.y, m)) m.x = nx;
+  if (sightWalk(m.x, ny, m)) m.y = ny;
   if (Math.hypot(m.x - ox, m.y - oy) < 0.4) m.goal = null;
   m.facing = Math.atan2(dy, dx);
 }
@@ -780,7 +806,7 @@ function retreatSpot(fromX, fromY, salt) {
 function tickSights(dt) {
   if (!sampleRules() || state.paused || state.phase !== "play" || state.meeting) return;
   if (state.multi && !amHost()) return;
-  const speed = footSpeed();
+  const speed = 230 * (state.speedBuff || 1);
   const people = [];
   const spots = hiddenSpots();
   if (player.alive && !state.hiding) people.push({ id: bodyId(), x: player.x, y: player.y });
@@ -794,7 +820,7 @@ function tickSights(dt) {
     let target = null;
     let best = SIGHT_MONSTER;
     for (const p of people) {
-      if (!inSampleLeft(p.x, p.y)) continue;
+      if (!sightSees(m, p.x, p.y)) continue;
       const d = Math.hypot(p.x - m.x, p.y - m.y);
       if (d < best) {
         best = d;
@@ -806,10 +832,10 @@ function tickSights(dt) {
       const sprinting = best <= SIGHT_BASE * 0.5;
       if (sprinting) {
         m.sprint = (m.sprint || 0) + dt;
-        if (m.sprint >= 2) {
-          m.tired = 2;
+        if (m.sprint >= 3) {
+          m.tired = 1;
           m.sprint = 0;
-        } else stepSight(m, target.x, target.y, speed * dt);
+        } else stepSight(m, target.x, target.y, speed * 1.25 * dt);
       } else {
         m.sprint = 0;
         stepSight(m, target.x, target.y, speed * 0.5 * dt);
@@ -837,7 +863,9 @@ function tickSights(dt) {
     }
     m.shoo = false;
     if (!m.goal || Math.hypot(m.goal.x - m.x, m.goal.y - m.y) < 28) {
-      const homes = ["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"];
+      const homes = m.roam
+        ? ["s2-reactor", "s2-armory", "s2-cafe", "s2-dark", "s2-execute", "s2-gym"]
+        : ["s2-reactor", "s2-armory", "s2-cafe", "s2-dock", "s2-prep", "s2-supply1", "s2-supply2"];
       m.goal = roomCenter(homes[Math.floor(Math.random() * homes.length)]);
     }
     stepSight(m, m.goal.x, m.goal.y, speed * 0.35 * dt);
@@ -863,6 +891,7 @@ function dropOffRide(c, roomId) {
   player.y = Math.max(room.y + pad, Math.min(room.y + room.h - pad, y));
   state.ride = null;
   state.alight = performance.now() + 900;
+  state.dismountUntil = performance.now() + 1000;
 }
 
 function tickSampleRide(dt) {
@@ -876,7 +905,11 @@ function tickSampleRide(dt) {
     c = corridorById(loc.id);
     if (!c?.ride) return false;
     const info = diagInfo(player.x, player.y, c);
-    state.ride = { id: c.id, dir: info.t < 0.5 ? 1 : -1 };
+    if (c.from) {
+      const fromA = c.from === c.a;
+      if ((fromA && info.t > 0.42) || (!fromA && info.t < 0.58)) return false;
+      state.ride = { id: c.id, dir: fromA ? 1 : -1 };
+    } else state.ride = { id: c.id, dir: info.t < 0.5 ? 1 : -1 };
   }
   const len = Math.hypot(c.x2 - c.x1, c.y2 - c.y1) || 1;
   const info = diagInfo(player.x, player.y, c);
@@ -1626,6 +1659,10 @@ function nearLever() {
 
 function sendPing(kind) {
   if (state.phase !== "play" || state.paused || !PING[kind]) return;
+  if (!isGhost()) {
+    toast("핀은 유령만 쓴다.");
+    return;
+  }
   const now = Date.now();
   if (now - state.pingAt < 1200) return;
   state.pingAt = now;
@@ -1672,6 +1709,12 @@ function resetRun(difficulty) {
   state.gymDone = [];
   state.ride = null;
   state.alight = 0;
+  state.dismountUntil = 0;
+  state.dashUntil = 0;
+  state.dashReady = 0;
+  state.fistReady = 0;
+  state.fistSwing = 0;
+  state.shards = [];
   state.bossFight = false;
   state.eye = null;
   state.eyeScene = null;
@@ -1708,7 +1751,7 @@ function resetRun(difficulty) {
   state.applied = 1;
   state.synced = false;
   state.boostUntil = 0;
-  state.seen = { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0, boss: 0, bossBuild: 0, bossShot: 0, killed: 0, sab: 0, vote: 0, voteCall: 0 };
+  state.seen = { blackout: 0, reactor: 0, scatter: 0, power: 0, reactorFix: 0, revive: 0, task: 0, lever: 0, sediment: 0, gate: 0, cell: 0, sedimentFix: 0, adminHalt: 0, adminPower: 0, boss: 0, bossBuild: 0, bossShot: 0, killed: 0, sab: 0, vote: 0, voteCall: 0, fist: 0, bandage: 0 };
   state.voteReadyAt = 0;
   state.role = "";
   state.crew = [];
@@ -1780,15 +1823,16 @@ async function beginMatchLocal(world) {
   if (state.multi) syncGround(state.roomData?.loot);
   if (sampleRules() && (!state.multi || amHost()) && !world) prepareSample();
   else if (sampleRules() || state.roomData?.rules === "sample") {
-    state.rules = "sample";
-    placeSamplePlayer();
-    if (sim) {
+  state.rules = "sample";
+  placeSamplePlayer();
+  if (Array.isArray(state.roomData?.wards)) setSampleWardrobes(state.roomData.wards);
+  if (sim) {
       sim.power = true;
       sim.powerHoldUntil = Math.max(sim.powerHoldUntil || 0, 999999);
       sim.reactorHalted = true;
       sim.reactor = null;
     }
-    toast("사라진 샘플. 시각 괴물은 왼쪽 구역을 벗어나지 않는다.");
+    toast("사라진 샘플. 보급소·도킹·선착의 시각 괴물만 왼쪽에 남는다.");
   } else if (crewRules() && (!state.multi || amHost()) && !world) assignCrew();
   if (state.multi && amHost()) {
     await publish();
@@ -2252,6 +2296,146 @@ function viewRoom(room) {
   $("cctv-cool").textContent = "다음 확인까지 15초";
 }
 
+function downedCount() {
+  const seen = new Set();
+  let n = 0;
+  for (const c of state.crew || []) {
+    if (c.alive || c.ejected) continue;
+    seen.add(c.id);
+    n += 1;
+  }
+  if (state.multi && state.roomData?.players) {
+    for (const [id, p] of Object.entries(state.roomData.players)) {
+      if (seen.has(id) || id === bodyId() || p.alive !== false || p.ejected) continue;
+      n += 1;
+    }
+  }
+  return n;
+}
+
+function applyBandage(x, y) {
+  const seen = new Set();
+  for (const c of state.crew || []) {
+    if (c.alive || c.ejected) continue;
+    seen.add(c.id);
+    if (c.human) {
+      if (state.multi && c.id !== bodyId()) sendRevive(c.id, x, y);
+      if (c.id === bodyId()) reviveCrew(c.id, x, y);
+    } else if (!state.multi || amHost()) reviveCrew(c.id, x, y);
+  }
+  if (state.multi && state.roomData?.players) {
+    for (const [id, p] of Object.entries(state.roomData.players)) {
+      if (seen.has(id) || id === bodyId() || p.alive !== false || p.ejected) continue;
+      sendRevive(id, x, y);
+    }
+  }
+}
+
+function punchesOn() {
+  if (!state.multi) return true;
+  return state.roomData?.punch !== false;
+}
+
+function tryDash() {
+  if (state.phase !== "play" || !player.alive || state.paused) return;
+  const now = performance.now();
+  if (now < (state.dashReady || 0)) {
+    toast(`돌진 ${Math.ceil((state.dashReady - now) / 1000)}초`);
+    return;
+  }
+  state.dashUntil = now + 1000;
+  state.dashReady = now + 7000;
+  toast("돌진.");
+}
+
+function shatterCross(x, y) {
+  const shards = [];
+  for (let i = 0; i < 14; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 90 + Math.random() * 220;
+    shards.push({
+      x,
+      y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 90,
+      vr: (Math.random() - 0.5) * 9,
+      rot: Math.random() * Math.PI,
+      size: 6 + Math.random() * 10,
+      life: 0.7 + Math.random() * 0.4,
+      age: 0,
+      shade: Math.random() < 0.35 ? "#b7b0a4" : "#e7e1d4",
+    });
+  }
+  state.shards = (state.shards || []).concat(shards);
+}
+
+function tickShards(dt) {
+  if (!state.shards?.length) return;
+  for (const s of state.shards) {
+    s.age += dt;
+    s.vy += 640 * dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.rot += s.vr * dt;
+  }
+  state.shards = state.shards.filter((s) => s.age < s.life);
+}
+
+function drawShards() {
+  for (const s of state.shards || []) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rot);
+    ctx.globalAlpha = Math.max(0, 1 - s.age / s.life);
+    ctx.fillStyle = s.shade;
+    ctx.fillRect(-s.size / 2, -s.size / 2, s.size, s.size);
+    ctx.restore();
+  }
+}
+
+function drawFist() {
+  if (performance.now() >= (state.fistSwing || 0)) return;
+  const reach = 48;
+  const x = player.x - cam.x + Math.cos(player.facing) * reach;
+  const y = player.y - cam.y + Math.sin(player.facing) * reach;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(player.facing);
+  ctx.strokeStyle = "rgba(231, 225, 212, 0.85)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, -1.1, 1.1);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function tryPunch() {
+  if (state.phase !== "play" || !player.alive || state.paused) return;
+  if (inv[selected]) return;
+  if (!punchesOn()) {
+    toast("방장이 주먹을 끄고 있다.");
+    return;
+  }
+  const now = performance.now();
+  if (now < (state.fistReady || 0)) {
+    toast(`주먹 ${Math.ceil((state.fistReady - now) / 1000)}초`);
+    return;
+  }
+  state.fistReady = now + 4000;
+  state.fistSwing = now + 180;
+  toast("주먹.");
+  if (state.multi) signal({ fistAt: Date.now(), fistBy: bodyId(), fistX: Math.round(player.x), fistY: Math.round(player.y), fistFacing: player.facing });
+}
+
+function landFist(by, x, y, facing) {
+  if (!by || by === bodyId() || !player.alive || isGhost()) return;
+  const dx = player.x - x;
+  const dy = player.y - y;
+  if (Math.hypot(dx, dy) > 86) return;
+  if (dx * Math.cos(facing) + dy * Math.sin(facing) < 20) return;
+  hurt(5, "fist");
+}
+
 function useSelected() {
   const item = inv[selected];
   if (!item || state.phase !== "play" || !player.alive) return;
@@ -2270,18 +2454,18 @@ function useSelected() {
     openCctv("remote", item);
   } else if (item.type === "cross") {
     removeItem(item);
+    shatterCross(player.x, player.y);
     doScatter();
     toast("십자가가 부서지고 괴물이 흩어졌다.");
   } else if (item.type === "bandage") {
-    const room = playerRoom();
-    const target = (state.crew || []).find((c) => !c.alive && !c.ejected && c.id !== bodyId() && (c.room === room || Math.hypot((c.corpse?.x ?? c.x) - player.x, (c.corpse?.y ?? c.y) - player.y) < 200));
-    if (!target) {
-      toast("이 방에 쓰러진 사람이 없다.");
+    if (!downedCount()) {
+      toast("쓰러진 사람이 없다.");
       return;
     }
-    reviveCrew(target.id, player.x, player.y);
     removeItem(item);
-    toast("붕대를 감았다.");
+    applyBandage(player.x, player.y);
+    if (state.multi) signal({ bandageAt: Date.now(), bandageBy: bodyId(), bandageX: Math.round(player.x), bandageY: Math.round(player.y) });
+    toast("붕대로 모두를 일으켰다.");
   } else if (item.type === "spaghetti") {
     player.hp = 100;
     removeItem(item);
@@ -2321,8 +2505,30 @@ function dropSelected() {
 function onRoom(data) {
   state.roomData = data;
   if (!data) return;
+  if (data.hostId) adoptHost(data.hostId === selfId());
+  if (Array.isArray(data.wards)) setSampleWardrobes(data.wards);
   applyRules(data);
   renderLobby(data);
+  if (data.phase === "lobby" && (state.phase === "play" || state.phase === "dead")) {
+    player.alive = true;
+    player.hp = 100;
+    player.corpse = null;
+    hide("death");
+    hide("downed");
+    hide("hud");
+    hide("vote");
+    enterLobby();
+    toast(amHost() ? "대기실이다. 방장이다." : "대기실로 돌아왔다.");
+    return;
+  }
+  if (data.fistAt && data.fistAt !== state.seen.fist) {
+    state.seen.fist = data.fistAt;
+    landFist(data.fistBy, Number(data.fistX) || 0, Number(data.fistY) || 0, Number(data.fistFacing) || 0);
+  }
+  if (data.bandageAt && data.bandageAt !== state.seen.bandage && amHost() && data.bandageBy !== bodyId()) {
+    state.seen.bandage = data.bandageAt;
+    applyBandage(Number(data.bandageX) || player.x, Number(data.bandageY) || player.y);
+  }
   if (data.phase === "playing" && state.phase === "lobby") {
     state.difficulty = data.difficulty || state.difficulty;
     beginMatchLocal(data.world);
@@ -2476,6 +2682,15 @@ function onRoom(data) {
   }
 }
 
+function paintPunch() {
+  const on = state.roomData ? state.roomData.punch !== false : true;
+  const lock = state.phase === "lobby" && !amHost();
+  for (const btn of document.querySelectorAll("#lobby-punch .diff")) {
+    btn.classList.toggle("on", (btn.dataset.punch === "1") === on);
+    btn.disabled = lock;
+  }
+}
+
 function renderLobby(data) {
   if (state.phase !== "lobby" || !data) return;
   $("lobby-code").textContent = currentCode();
@@ -2490,6 +2705,7 @@ function renderLobby(data) {
   const n = players.length;
   const ver = data.rules === "sample" ? "10_room 2" : data.rules === "classic" ? "10_rooms 1 · 원래" : "10_rooms 1 · 지금";
   paintRuleButtons();
+  paintPunch();
   const start = $("lobby-start");
   if (start) {
     start.classList.toggle("hidden", !amHost());
@@ -2960,15 +3176,10 @@ function nearGatePanel() {
 function gatePrompt() {
   if (!nearGatePanel()) return "";
   if (gateOpenNow()) return `문 열림 ${Math.max(1, Math.ceil((sim.gateOpenUntil - Date.now()) / 1000))}초`;
-  if (sim.gateCardAt && sim.time < sim.gateCardAt + 5) return `카드 대기 · 시각 ${sim.gateCardAt + 5}`;
   return "E  카드 인증";
 }
 
 function swipeGate() {
-  if (sim.gateCardAt && sim.time < sim.gateCardAt + 5) {
-    toast(`카드는 시각 ${sim.gateCardAt + 5} 이후에 된다.`);
-    return;
-  }
   openCard("gate");
 }
 
@@ -2978,7 +3189,7 @@ function finishGate(ok) {
   if (ok) {
     sim.gateOpenUntil = Date.now() + 5000;
     toast("문이 5초 열린다. 10초가 넘으면 숨이 막힌다.");
-  } else toast("카드가 거절됐다. 시각이 5 지나야 다시 된다.");
+  } else toast("카드가 거절됐다.");
   if (state.multi && !amHost()) {
     signal({ gateAt: Date.now(), gateOk: ok ? 1 : 0, gateCardAt: sim.gateCardAt, gateOpenUntil: sim.gateOpenUntil || 0 });
   } else if (state.multi) publish();
@@ -4274,10 +4485,12 @@ function drawFacility(now, lamp) {
     const ay = c.alive ? c.y : (c.corpse?.y ?? c.y);
     drawActor(ax, ay, c.facing || 0, c.color || "#d7c4a3", c.alive, c.skin);
   }
+  drawShards();
   ctx.restore();
   drawDark(viewW, viewH, lamp, now);
   if (isGhost()) drawGhost(player.x - cam.x, player.y - cam.y, player.facing, state.color, now, state.skin);
   else drawActor(player.x - cam.x, player.y - cam.y, player.facing, state.color, player.alive, state.skin);
+  drawFist();
   if (state.role === "impostor" && player.alive && performance.now() >= state.killAt && !state.meeting) {
     ctx.strokeStyle = "rgba(196, 90, 60, 0.55)";
     ctx.lineWidth = 2;
@@ -4466,6 +4679,7 @@ function loop(now) {
         tickCrew(dt);
         tickSights(dt);
       }
+      tickShards(dt);
       tickMeeting();
       tickEye(dt);
       tickEyeSplit(dt);
@@ -4482,7 +4696,7 @@ function loop(now) {
     if (sampleRules() && state.multi && amHost() && state.phase === "play" && now - (state.sightPush || 0) > 150) {
       state.sightPush = now;
       pushRoom({
-        sights: (state.sights || []).map((m) => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), facing: m.facing || 0, tired: (m.tired || 0) > 0 })),
+        sights: (state.sights || []).map((m) => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), facing: m.facing || 0, tired: (m.tired || 0) > 0, roam: !!m.roam })),
       });
     }
     if (crewRules() && state.multi && amHost() && state.phase === "play" && now - state.crewPush > 150) {
@@ -4639,6 +4853,15 @@ function bind() {
       });
     }
   }
+  for (const btn of document.querySelectorAll("#lobby-punch .diff")) {
+    btn.addEventListener("click", () => {
+      if (state.phase === "lobby" && !amHost()) return;
+      const allow = btn.dataset.punch === "1";
+      if (state.roomData) state.roomData.punch = allow;
+      if (state.multi && amHost()) pushRoom({ punch: allow });
+      paintPunch();
+    });
+  }
   for (const btn of document.querySelectorAll("#diffs .diff")) {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#diffs .diff").forEach((b) => b.classList.remove("on"));
@@ -4677,7 +4900,7 @@ function bind() {
   onClick("btn-create", async () => {
     $("multi-error").textContent = "";
     try {
-      const code = await createRoom({ name: state.name, color: state.color, skin: state.skin, difficulty: state.difficulty, rules: state.rules });
+      const code = await createRoom({ name: state.name, color: state.color, skin: state.skin, difficulty: state.difficulty, rules: state.rules, code: $("room-code").value, punch: true });
       state.multi = true;
       watchRoom(onRoom);
       enterLobby();
@@ -4712,11 +4935,14 @@ function bind() {
   });
   onClick("pause-menu", goMenu);
   onClick("retry", () => {
-    hide("death");
-    if (state.multi) goMenu();
-    else beginSingle();
+    if (state.multi) returnToRoom();
+    else {
+      hide("death");
+      beginSingle();
+    }
   });
   onClick("death-menu", goMenu);
+  onClick("downed-retry", () => returnToRoom());
   onClick("downed-menu", goMenu);
   onClick("map-close", () => hide("map-overlay"));
   onClick("cctv-close", () => hide("cctv-overlay"));
@@ -4763,7 +4989,8 @@ function bind() {
     pointer = true;
     if (state.cannon?.assembled && nearCannon() && fireCannon()) return;
     const item = inv[selected];
-    if (item && item.type !== "flashlight" && state.phase === "play") useSelected();
+    if (state.phase === "play" && player.alive && !item) tryPunch();
+    else if (item && item.type !== "flashlight" && state.phase === "play") useSelected();
   });
   window.addEventListener("mouseup", () => {
     pointer = false;
@@ -4813,6 +5040,29 @@ function paintSkins() {
   }
   const read = $("skin-readout");
   if (read) read.textContent = skinOf(state.skin).name;
+}
+
+async function returnToRoom() {
+  try {
+    const data = await claimRematch();
+    if (!data) {
+      goMenu();
+      return;
+    }
+    adoptHost(data.hostId === selfId());
+    if (state.phase === "lobby") return;
+    player.alive = true;
+    player.hp = 100;
+    player.corpse = null;
+    hide("death");
+    hide("downed");
+    hide("hud");
+    hide("vote");
+    enterLobby();
+    toast(amHost() ? "대기실이다. 방장이다." : "대기실로 돌아왔다.");
+  } catch (err) {
+    toast(err.message || "대기실로 돌아가지 못했다.");
+  }
 }
 
 function enterLobby() {
@@ -4878,7 +5128,11 @@ function onKey(e) {
     if (e.code === "KeyE") interact();
     if (e.code === "KeyK") tryKill();
     if (e.code === "KeyQ") dropSelected();
-    if (e.code === "KeyF") useSelected();
+    if (e.code === "KeyF") {
+      if (inv[selected]) useSelected();
+      else tryPunch();
+    }
+    if (e.code === "ShiftLeft") tryDash();
     const num = digit(e.code);
     if (num && num <= 4) {
       selected = num - 1;
